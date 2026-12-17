@@ -5,15 +5,16 @@ import { getDashboard } from '../lib/api.js'
 import {
   IconDashboard, IconUsers, IconFactory, IconFile,
   IconBox, IconTruck, IconShield, IconGear,
-  IconLayers, IconWallet, IconRuler,
+  IconLayers, IconWallet, IconRuler, IconWhatsApp,
 } from './icons.jsx'
 
-// Ten primary destinations. Everything project-specific (configurator,
+// Eleven primary destinations. Everything project-specific (configurator,
 // technical chain, reports, surveys) is reached inside the project it belongs
 // to; Quotes and Drawings stay in the rail as cross-project queues.
 const NAV = [
   { to:'/',           label:'Dashboard',  icon:IconDashboard, end:true },
   { to:'/leads',      label:'Leads',      icon:IconUsers },
+  { to:'/whatsapp',   label:'WhatsApp',   icon:IconWhatsApp },
   { to:'/projects',   label:'Projects',   icon:IconLayers },
   { to:'/quotations', label:'Quotes',     icon:IconFile,    countKey:'quotation' },
   { to:'/accounts',   label:'Accounts',   icon:IconWallet,  countKey:'accounts' },

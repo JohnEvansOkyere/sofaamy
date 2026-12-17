@@ -5688,3 +5688,8 @@ def dashboard(db: Session = Depends(get_db)):
                 for label, value in workflow_mix.items()],
         },
     }
+
+
+# WhatsApp quote agent (webhook + rep inbox) — see app/agent/
+from .agent.routes import router as _agent_router  # noqa: E402
+app.include_router(_agent_router)

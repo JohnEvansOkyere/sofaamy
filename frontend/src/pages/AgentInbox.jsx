@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { PageHead, Badge } from '../components/ui.jsx'
+import { IconWhatsApp, IconPlus } from '../components/icons.jsx'
+import {
+  getAgentStatus, listAgentInbox, getAgentConversation, agentMediaUrl, runAgent,
+  approveAgentDraft, rejectAgentDraft, sendAgentReply, simulateAgentMessage,
+} from '../lib/api.js'
+import { useLiveRefresh } from '../lib/live.js'
+import { timeAgo } from '../lib/whatsapp.js'
+import '../styles/agent-inbox.css'
+
+const KIND = {
+  quote: ['green', 'Quote'],
+  ask_details: ['blue', 'Questions'],
+  handoff: ['orange', 'Handoff'],
+  reply: ['gray', 'Reply'],
+}
+const CONV = {
+  open: ['gray', 'New'], awaiting_rep: ['gold', 'To review'], awaiting_customer: ['blue', 'Waiting'],
+  quoted: ['green', 'Quoted'], handoff: ['orange', 'Handoff'], closed: ['gray', 'Closed'],
+}
+const ghs = (n) => `GHS ${Number(n || 0).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const errText = (e) => String(e.message || e).replace(/^API \d+: /, '').replace(/^\{"detail":"(.*)"\}$/, '$1')
+
+function useReviewer() {
+  const [name, setName] = useState(() => localStorage.getItem('agentReviewer') || '')
+  const save = (v) => { setName(v); localStorage.setItem('agentReviewer', v) }
+  return [name, save]
+}
+
+function Thread({ conv }) {
+  return <div className="ai-thread">
+    {conv.messages.map(m => <div key={m.id} className={`ai-bubble ${m.direction}`}>
+      {m.has_media && m.mime.startsWith('image/') &&
+        <a href={agentMediaUrl(m.id)} target="_blank" rel="noreferrer"><img src={agentMediaUrl(m.id)} alt="" /></a>}
+      {m.has_media && m.mime === 'application/pdf' &&
+        <a className="chip" href={agentMediaUrl(m.id)} target="_blank" rel="noreferrer">PDF</a>}
+      {m.kind === 'audio' && <span className="chip">Voice note</span>}
+      {m.text && <div className="ai-text">{m.text}</div>}
+      <div className="ai-meta">{m.sent_by ? `${m.sent_by} · ` : ''}{timeAgo(m.created_at)}</div>
+    </div>)}
+  </div>
+}
+
+function DraftCard({ draft, reviewer, onDone, busy, setBusy }) {
+  const [text, setText] = useState(draft.message)
+  const [note, setNote] = useState('')
+  const [showTrace, setShowTrace] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { setText(draft.message); setNote(''); setError('') }, [draft.id, draft.message])
+  const [tone, label] = KIND[draft.kind] || KIND.reply
+  const act = async (fn) => {
+    if (!reviewer.trim()) { setError('Enter your name (top right)'); return }
+    setBusy(true); setError('')
+    try { await fn(); await onDone() } catch (e) { setError(errText(e)) } finally { setBusy(false) }
+  }
+
+  return <div className={`card ai-draft ${draft.needs_attention ? 'attention' : ''}`}>
+    <div className="ai-draft-head">
+      <Badge tone={tone}>{label}</Badge>
+      <Badge tone={draft.confidence >= 0.75 ? 'green' : 'orange'}>{Math.round(draft.confidence * 100)}%</Badge>
+      {draft.needs_attention && <Badge tone="red">Check</Badge>}
+      {draft.status === 'send_failed' && <Badge tone="red">Send failed</Badge>}
+      <span className="ai-summary">{draft.summary}</span>
+    </div>
+
+    {!!draft.issues.length && <ul className="ai-issues">{draft.issues.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+
+    {!!draft.lines.length && <table className="tbl ai-lines">
+      <thead><tr><th>Item</th><th>Size (mm)</th><th>Qty</th><th>Glass</th><th className="right">Amount</th></tr></thead>
+      <tbody>
+        {draft.lines.map((l, i) => <tr key={i} title={[l.customer_words, ...(l.assumptions || [])].join('\n')}>
+          <td>{l.name}</td><td className="t-mono">{l.width_mm} × {l.height_mm}</td>
+          <td className="t-mono">{l.qty}</td><td>{l.glass || 'Default'}</td>
+          <td className="right t-mono">{ghs(l.line_total)}</td>
+        </tr>)}
+        {draft.totals && <tr>
+          <td colSpan={4}>Labour</td>
+          <td className="right t-mono">{ghs(draft.totals.client_grand_total - draft.lines.reduce((a, l) => a + l.line_total, 0))}</td>
+        </tr>}
+        {draft.totals && <tr className="ai-total"><td colSpan={4}>Total</td><td className="right t-mono">{ghs(draft.totals.client_grand_total)}</td></tr>}
+      </tbody>
+    </table>}
+
+    <textarea className="ai-message" rows={Math.min(14, Math.max(4, text.split('\n').length + 1))}
+      value={text} onChange={e => setText(e.target.value)} disabled={busy} />
+
+    {error && <div className="ai-error">{error}</div>}
+
+    <div className="ai-actions">
+      <button className="btn btn-primary" disabled={busy}
+        onClick={() => act(() => approveAgentDraft(draft.id, reviewer, text))}>
+        <IconWhatsApp style={{ width: 15, height: 15 }} /> Approve & send
+      </button>
+      <input className="ai-note" placeholder="Note to agent" value={note}
+        onChange={e => setNote(e.target.value)} disabled={busy} />
+      <button className="btn btn-ghost" disabled={busy || !note.trim()}
+        onClick={() => act(() => rejectAgentDraft(draft.id, reviewer, note, true))}>Redo</button>
+      <button className="btn btn-ghost" disabled={busy}
+        onClick={() => act(() => rejectAgentDraft(draft.id, reviewer, note, false))}>Reject</button>
+      <button className="btn btn-ghost btn-sm ai-trace-btn" onClick={() => setShowTrace(v => !v)}>Trace</button>
+    </div>
+
+    {showTrace && <pre className="ai-trace">{JSON.stringify(draft.trace, null, 1)}</pre>}
+  </div>
+}
+
+function TestMessage({ onSent, onClose }) {
+  const [form, setForm] = useState({ phone: '233240000001', name: 'Demo Customer', text: '' })
+  const [file, setFile] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const send = async () => {
+    setBusy(true); setError('')
+    try {
+      let image_b64 = '', mime = ''
+      if (file) {
+        mime = file.type
+        image_b64 = await new Promise((res, rej) => {
+          const r = new FileReader()
+          r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej
+          r.readAsDataURL(file)
+        })
+      }
+      const conv = await simulateAgentMessage({ ...form, image_b64, mime })
+      onSent(conv.id)
+    } catch (e) { setError(errText(e)) } finally { setBusy(false) }
+  }
+  return <div className="modal-back" onClick={onClose}>
+    <div className="modal ai-sim" onClick={e => e.stopPropagation()}>
+      <h3>Test message</h3>
+      <div className="ai-sim-row">
+        <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="Phone" />
+        <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Name" />
+      </div>
+      <textarea rows={4} value={form.text} placeholder="Message"
+        onChange={e => setForm({ ...form, text: e.target.value })} />
+      <input type="file" accept="image/*,application/pdf" onChange={e => setFile(e.target.files[0] || null)} />
+      {error && <div className="ai-error">{error}</div>}
+      <div className="ai-actions">
+        <button className="btn btn-primary" disabled={busy || !(form.text.trim() || file)} onClick={send}>
+          {busy ? 'Agents working…' : 'Send'}
+        </button>
+        <button className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+      </div>
+    </div>
+  </div>
+}
+
+export default function AgentInbox() {
+  const [reviewer, setReviewer] = useReviewer()
+  const [status, setStatus] = useState(null)
+  const [rows, setRows] = useState([])
+  const [selected, setSelected] = useState(null)
+  const [conv, setConv] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [reply, setReply] = useState('')
+  const [error, setError] = useState('')
+  const [testing, setTesting] = useState(false)
+
+  const refresh = useCallback(async () => {
+    const list = await listAgentInbox()
+    setRows(list)
+    if (selected) setConv(await getAgentConversation(selected))
+  }, [selected])
+  useLiveRefresh(refresh, 4000)
+  useEffect(() => { getAgentStatus().then(setStatus).catch(() => {}) }, [])
+  useEffect(() => { refresh().catch(() => {}) }, [refresh])
+
+  const pending = conv?.drafts.filter(d => d.status === 'pending' || d.status === 'send_failed').at(-1)
+  const doAct = async (fn) => {
+    if (!reviewer.trim()) { setError('Enter your name (top right)'); return }
+    setBusy(true); setError('')
+    try { await fn(); await refresh() } catch (e) { setError(errText(e)) } finally { setBusy(false) }
+  }
+
+  return <div className="agent-inbox">
+    <PageHead title="WhatsApp Quotes">
+      {status && <Badge tone={status.whatsapp_live ? 'green' : 'gray'}>{status.whatsapp_live ? 'Live' : 'Simulation'}</Badge>}
+      <input className="ai-reviewer" placeholder="Your name" value={reviewer} onChange={e => setReviewer(e.target.value)} />
+      <button className="btn btn-ghost" onClick={() => setTesting(true)}><IconPlus style={{ width: 14, height: 14 }} /> Test message</button>
+    </PageHead>
+
+    <div className="ai-layout">
+      <div className="card ai-list">
+        {rows.map(r => {
+          const [tone, label] = CONV[r.status] || CONV.open
+          return <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => setSelected(r.id)}>
+            <div className="ai-row-top">
+              <b>{r.name || `+${r.wa_id}`}</b>
+              <span className="t-muted">{timeAgo(r.updated_at)}</span>
+            </div>
+            <div className="ai-row-text">{r.last_text}</div>
+            <div className="ai-row-badges">
+              {r.processing ? <Badge tone="purple">Working</Badge> : <Badge tone={tone}>{label}</Badge>}
+              {r.pending_kind && <Badge tone={KIND[r.pending_kind]?.[0]}>{KIND[r.pending_kind]?.[1]}</Badge>}
+              {r.needs_attention && <Badge tone="red">Check</Badge>}
+            </div>
+          </button>
+        })}
+        {!rows.length && <div className="muted center ai-empty">No conversations</div>}
+      </div>
+
+      <div className="ai-main">
+        {!conv && <div className="card ai-empty muted center">Select a conversation</div>}
+        {conv && <>
+          <div className="card ai-conv-head">
+            <b>{conv.name || `+${conv.wa_id}`}</b>
+            <span className="t-muted">+{conv.wa_id}</span>
+            {conv.project_id && <Link className="btn btn-ghost btn-sm" to={`/projects/${conv.project_id}`}>Project</Link>}
+            <button className="btn btn-ghost btn-sm" disabled={busy || conv.processing}
+              onClick={() => doAct(() => runAgent(conv.id))}>{conv.processing ? 'Working…' : 'Run agent'}</button>
+          </div>
+          {conv.error && <div className="ai-error">{conv.error}</div>}
+          <Thread conv={conv} />
+          {pending && <DraftCard draft={pending} reviewer={reviewer} onDone={refresh} busy={busy} setBusy={setBusy} />}
+          <div className="card ai-reply">
+            <textarea rows={2} placeholder="Reply yourself" value={reply} onChange={e => setReply(e.target.value)} disabled={busy} />
+            <button className="btn btn-ghost" disabled={busy || !reply.trim()}
+              onClick={() => doAct(async () => { await sendAgentReply(conv.id, reviewer, reply); setReply('') })}>Send</button>
+          </div>
+          {error && <div className="ai-error">{error}</div>}
+        </>}
+      </div>
+    </div>
+
+    {testing && <TestMessage onClose={() => setTesting(false)}
+      onSent={(id) => { setTesting(false); setSelected(id) }} />}
+  </div>
+}

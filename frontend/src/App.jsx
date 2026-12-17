@@ -25,6 +25,7 @@ import Insights from './pages/Insights.jsx'
 import ProjectWorkspace from './pages/ProjectWorkspace.jsx'
 import ProjectBoard from './pages/ProjectBoard.jsx'
 import Customers from './pages/CRM.jsx'
+import AgentInbox from './pages/AgentInbox.jsx'
 
 export default function App() {
   // material prices come from Inventory (Supabase); the catalogue values
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="projects" element={<ProjectBoard />} />
         <Route path="projects/:projectId" element={<ProjectWorkspace />} />
         <Route path="leads" element={<Leads />} />
+        <Route path="whatsapp" element={<AgentInbox />} />
         <Route path="customers" element={<Customers />} />
         {/* superseded paths — kept so existing links and bookmarks still land */}
         <Route path="project-board" element={<Navigate to="/projects" replace />} />

@@ -390,3 +390,65 @@ class WorkflowEvent(Base):
     note: Mapped[str] = mapped_column(String(400), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     project = relationship("Project", back_populates="workflow_events")
+
+
+# ── WhatsApp quote agent ────────────────────────────────────────────────────
+# One conversation per customer WhatsApp number. Every inbound/outbound
+# message is kept, and every agent proposal is an AgentDraft that a rep must
+# approve before anything reaches the customer.
+
+class WaConversation(Base):
+    __tablename__ = "wa_conversations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    wa_id: Mapped[str] = mapped_column(String(40), unique=True)  # customer phone, E.164 digits
+    profile_name: Mapped[str] = mapped_column(String(120), default="")
+    # open | awaiting_rep | awaiting_customer | quoted | handoff | closed
+    status: Mapped[str] = mapped_column(String(30), default="open")
+    spec_json: Mapped[str] = mapped_column(Text, default="")  # latest extracted items
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), nullable=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True)
+    # coarse lock so two webhook deliveries never run the agents twice at once
+    processing_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    messages = relationship("WaMessage", back_populates="conversation",
+                            order_by="WaMessage.id")
+    drafts = relationship("AgentDraft", back_populates="conversation",
+                          order_by="AgentDraft.id")
+
+
+class WaMessage(Base):
+    __tablename__ = "wa_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("wa_conversations.id"))
+    direction: Mapped[str] = mapped_column(String(4))  # in | out
+    wa_message_id: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="text")  # text|image|document|audio|other
+    text: Mapped[str] = mapped_column(Text, default="")
+    media_mime: Mapped[str] = mapped_column(String(80), default="")
+    media_b64: Mapped[str] = mapped_column(Text, default="")
+    processed: Mapped[int] = mapped_column(Integer, default=0)  # 1 once the agents have read it
+    sent_by: Mapped[str] = mapped_column(String(80), default="")  # rep name for outbound
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    conversation = relationship("WaConversation", back_populates="messages")
+
+
+class AgentDraft(Base):
+    __tablename__ = "agent_drafts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("wa_conversations.id"))
+    kind: Mapped[str] = mapped_column(String(20))  # ask_details | quote | handoff | reply
+    # pending | sent | rejected | superseded | send_failed
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    message: Mapped[str] = mapped_column(Text, default="")
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")  # items, totals, agent trace
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    needs_attention: Mapped[int] = mapped_column(Integer, default=0)
+    reviewed_by: Mapped[str] = mapped_column(String(80), default="")
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    conversation = relationship("WaConversation", back_populates="drafts")

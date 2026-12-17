@@ -359,3 +359,19 @@ export async function downloadQuotationPdf(quoteNumber) {
   if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`)
   return downloadBlob(res, `${quoteNumber}.pdf`)
 }
+
+// ── WhatsApp quote agent (rep inbox) ──────────────────────────────────────
+export const getAgentStatus = () => getJSON('/api/agent/status')
+export const listAgentInbox = () => getJSON('/api/agent/inbox')
+export const getAgentConversation = (id) => getJSON(`/api/agent/conversations/${id}`)
+export const agentMediaUrl = (messageId) => `${BASE}/api/agent/media/${messageId}`
+export const runAgent = (id, guidance = '') =>
+  post(`/api/agent/conversations/${id}/process`, { guidance }).then(r => r.json())
+export const approveAgentDraft = (draftId, reviewer, message) =>
+  post(`/api/agent/drafts/${draftId}/approve`, { reviewer, message }).then(r => r.json())
+export const rejectAgentDraft = (draftId, reviewer, note, regenerate = false) =>
+  post(`/api/agent/drafts/${draftId}/reject`, { reviewer, note, regenerate }).then(r => r.json())
+export const sendAgentReply = (id, reviewer, text) =>
+  post(`/api/agent/conversations/${id}/reply`, { reviewer, text }).then(r => r.json())
+export const simulateAgentMessage = (data) =>
+  post('/api/agent/simulate', data).then(r => r.json())
