@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Stat } from '../components/ui.jsx'
 import { IconWhatsApp, IconPlus } from '../components/icons.jsx'
@@ -228,14 +228,25 @@ export default function AgentInbox() {
   const [alerts, setAlerts] = useState(() => 'Notification' in window ? Notification.permission : 'denied')
   const [view, setView] = useState('chat')
   const [params] = useSearchParams()
-  useEffect(() => { const c = Number(params.get('c')); if (c) { setSelected(c); setPage('chats') } }, [params])
+  useEffect(() => { const c = Number(params.get('c')); if (c) open(c) }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // chats already opened (or hovered) show at once; a fresh copy replaces them
+  const cache = useRef({})
+  const selectedRef = useRef(null)
+  const loadConv = useCallback(async (id) => {
+    const c = await getAgentConversation(id)
+    cache.current[id] = c
+    if (selectedRef.current === id) setConv(c)  // ignore a slower reply for a chat left already
+    return c
+  }, [])
+  const prefetch = (id) => { if (!cache.current[id]) loadConv(id).catch(() => {}) }
 
   const refresh = useCallback(async () => {
-    const list = await listAgentInbox()
+    const [list] = await Promise.all([listAgentInbox(),
+      selectedRef.current && loadConv(selectedRef.current)])
     setRows(list)
     getAgentStats().then(setStats).catch(() => {})
-    if (selected) setConv(await getAgentConversation(selected))
-  }, [selected])
+  }, [loadConv])
   useLiveRefresh(refresh, 4000)
   useEffect(() => { getAgentStatus().then(setStatus).catch(() => {}) }, [])
   useEffect(() => { refresh().catch(() => {}) }, [refresh])
@@ -247,7 +258,13 @@ export default function AgentInbox() {
     setBusy(true); setError('')
     try { await fn(); await refresh() } catch (e) { setError(errText(e)) } finally { setBusy(false) }
   }
-  const open = (id) => { setSelected(id); setView('chat'); setPage('chats') }
+  const open = (id) => {
+    if (selectedRef.current !== id) setReply('')  // a half-typed reply never goes to the wrong customer
+    selectedRef.current = id
+    setSelected(id); setView('chat'); setPage('chats'); setError('')
+    setConv(cache.current[id] || null)
+    loadConv(id).catch(e => setError(errText(e)))
+  }
   // menu items close the "•••" menu before acting
   const menu = (fn) => (e) => { e.currentTarget.closest('details').open = false; fn() }
   const PAGES = [['chats', 'Chats'], ['needs', 'Needs you'], ['insights', 'Insights']]
@@ -276,7 +293,7 @@ export default function AgentInbox() {
     {page === 'chats' && <div className="ai-layout">
       <div className="card ai-list">
         {[...rows].sort((a, b) => !!b.needs_you - !!a.needs_you).map(r =>
-          <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => open(r.id)}>
+          <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => open(r.id)} onMouseEnter={() => prefetch(r.id)}>
             <div className="ai-row-top">
               <b>{r.name || `+${r.wa_id}`}</b>
               <span className="t-muted">{timeAgo(r.updated_at)}</span>
@@ -288,7 +305,7 @@ export default function AgentInbox() {
       </div>
 
       <div className="card ai-main">
-        {!conv && <div className="ai-empty muted center">Select a conversation</div>}
+        {!conv && <div className="ai-empty muted center">{selected ? 'Loading…' : 'Select a conversation'}</div>}
         {conv && <>
           <div className="ai-conv-head">
             <div className="ai-conv-who">
