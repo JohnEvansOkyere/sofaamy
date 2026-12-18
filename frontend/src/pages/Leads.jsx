@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge } from '../components/ui.jsx'
+import { Badge, PageHead } from '../components/ui.jsx'
 import {
   addClient, convertLead, createLead, listClients, listLeads, listTeam, updateLead,
 } from '../lib/api.js'
@@ -165,6 +165,7 @@ export default function Leads() {
   const summary = data.summary
 
   return <>
+    <PageHead title="Leads"/>
     {message && <div className="leads-notice success">✓ {message}</div>}
     {error && <div className="leads-notice error">⚠ {error}</div>}
 
@@ -186,11 +187,11 @@ export default function Leads() {
       </button>
     </div>
 
-    {summary && <div className="leads-kpis">
+    {summary && <div className="stats">
       {[['created', 'Created', summary.created], ['quoted', 'Quoted', summary.quoted],
         ['won', 'Won', summary.won], ['lost', 'Lost', summary.lost]].map(([key, label, value]) =>
-        <div key={key} className={`leads-kpi ${key}`}>
-          <b>{value.count}</b><span>{label}</span><small>{GHS0(value.value)}</small>
+        <div key={key} className="stat" data-tone={key === 'lost' && value.count ? 'red' : undefined}>
+          <div className="lbl">{label}</div><div className="val">{value.count}</div><div className="meta">{GHS0(value.value)}</div>
         </div>)}
     </div>}
 

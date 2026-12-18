@@ -69,7 +69,7 @@ export default function Inventory() {
 
   return (
     <>
-      <PageHead title="Inventory & Stock" subtitle="Issued automatically from the approved extraction when a job enters Cutting; catalogue opening balances and prices are provisional until the physical count and supplier rate update.">
+      <PageHead title="Inventory & Stock">
         <div className="flex gap-sm items-center">
           {live
             ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
@@ -81,15 +81,15 @@ export default function Inventory() {
         </div>
       </PageHead>
 
-      <div className="grid g-4 mb">
+      <div className="stats">
         <Stat label="SKUs Tracked" value={String(mats.length)} trend={`${new Set(mats.map(m => m.category)).size} categories`} dir="flat" tone="blue" icon={<IconBox/>} />
         <Stat label="Stock Value" value={GHS0(stockValue)} trend="at unit cost" dir="up" tone="green" icon={<IconTrend/>} />
         <Stat label="Low Stock" value={String(low.length)} trend={low[0]?.name || 'all healthy'} dir="flat" tone="orange" icon={<IconBox/>} />
         <Stat label="Critical" value={String(critical.length)} trend={critical[0]?.name || '—'} dir={critical.length ? 'down' : 'flat'} tone="purple" icon={<IconFactory/>} />
       </div>
 
-      <div className="grid mb" style={{ gridTemplateColumns: '1.7fr 1fr' }}>
-        <Card title="Stock Levels" pad={false}
+      <div className="inventory-layout">
+        <Card title="Stock levels" pad={false}
           action={<div className="flex gap-sm">{CATS.map(c =>
             <span key={c} className={`chip ${cat===c?'on':''}`} style={{ cursor:'pointer' }} onClick={() => setCat(c)}>{c}</span>)}</div>}>
           <div className="tbl-wrap">
@@ -126,7 +126,7 @@ export default function Inventory() {
           </div>
         </Card>
 
-        <Card title="Stock Movements" sub="Receipts and issues to jobs — live">
+        <Card title="Stock movements" className="inventory-moves">
           {moves.map((mv, i) => (
             <div key={i} className="flex gap" style={{ padding:'8px 0', borderBottom:'1px solid var(--line-soft)', fontSize:12.5 }}>
               <b style={{ color: mv.delta > 0 ? 'var(--green)' : 'var(--orange)', minWidth:64, textAlign:'right' }}>

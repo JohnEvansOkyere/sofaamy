@@ -25,7 +25,7 @@ const NAV = [
   { to:'/dispatch',   label:'Dispatch',   icon:IconTruck },
 ]
 
-export default function Sidebar({ hidden = false, onToggle }) {
+export default function Sidebar({ hidden = false, open = false, onToggle }) {
   const [counts, setCounts] = useState({})
   useEffect(() => {
     getDashboard().then(data => setCounts(Object.fromEntries(
@@ -35,7 +35,7 @@ export default function Sidebar({ hidden = false, onToggle }) {
   const whatsapp = useWhatsAppAlerts()
 
   return (
-    <aside className={`sidebar ${hidden ? 'hidden' : ''}`}>
+    <aside className={`sidebar${hidden ? ' hidden' : ''}${open ? ' open' : ''}`}>
       <div className="sb-brand">
           <div className="sb-logo">F</div>
           <div className="sb-brand-txt">

@@ -55,9 +55,7 @@
 .production-progress-head span {
   color:var(--ink-2);
   font-size:10px;
-  font-weight:800;
-  letter-spacing:.05em;
-  text-transform:uppercase;
+  font-weight:600;
 }
 .production-progress-head b { color:var(--navy-600); }
 
@@ -89,7 +87,7 @@
   color:#fff;
   font-size:8px;
   font-style:normal;
-  font-weight:800;
+  font-weight:600;
 }
 .production-stage-track > div.done { border-color:#cce7d7; color:var(--ink-2); }
 .production-stage-track > div.done i { background:var(--green); }
@@ -97,7 +95,7 @@
   border-color:rgba(212,172,13,.55);
   background:var(--gold-soft);
   color:var(--navy-700);
-  font-weight:700;
+  font-weight:600;
 }
 .production-stage-track > div.current i { background:var(--gold); color:var(--navy-900); }
 .production-block {
@@ -113,7 +111,7 @@
   align-items:center;
   gap:8px;
   color:var(--green);
-  font-weight:700;
+  font-weight:600;
 }
 .production-complete svg { width:17px; }
 
@@ -137,7 +135,7 @@
   border-radius:8px;
   color:var(--ink-2);
   font-size:11px;
-  font-weight:700;
+  font-weight:600;
   text-align:center;
 }
 .production-job-nav a:hover { background:var(--bg); color:var(--ink); }
@@ -173,9 +171,7 @@
 .production-current-step span {
   color:var(--ink-3);
   font-size:9.5px;
-  font-weight:800;
-  letter-spacing:.05em;
-  text-transform:uppercase;
+  font-weight:600;
 }
 .production-current-step strong { color:var(--ink); font-size:20px; }
 .production-current-step p { color:var(--ink-2); font-size:11px; }
@@ -211,7 +207,7 @@
   color:var(--navy-500);
   font-size:10px;
   font-style:normal;
-  font-weight:700;
+  font-weight:600;
 }
 
 .production-item-tabs {
@@ -259,9 +255,7 @@
 .production-basis span {
   color:var(--ink-3);
   font-size:9.5px;
-  font-weight:700;
-  letter-spacing:.04em;
-  text-transform:uppercase;
+  font-weight:600;
 }
 .production-item-summary b { color:var(--ink); font-size:11.5px; }
 .production-doc-actions {
@@ -329,9 +323,7 @@
 .production-preview header span {
   color:var(--navy-500);
   font-size:8.5px;
-  font-weight:800;
-  letter-spacing:.06em;
-  text-transform:uppercase;
+  font-weight:600;
 }
 .production-preview header b { color:var(--ink); font-size:12px; }
 .production-preview header small {

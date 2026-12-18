@@ -43,14 +43,14 @@ export default function CRM() {
 
   return (
     <>
-      <PageHead title="Customers" subtitle="Every customer account, from first enquiry to lifetime value.">
+      <PageHead title="Customers">
         {live
           ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
           : <span className="badge b-orange"><span className="bdot"/>Backend offline</span>}
         <button className="btn btn-primary" onClick={() => setAdding(true)}><IconPlus/> New Customer</button>
       </PageHead>
 
-      <div className="grid g-4 mb">
+      <div className="stats">
         <Stat label="Total Customers" value={String(clients.length)} trend={`${clients.filter(c => c.type === 'company').length} companies`} dir="up" tone="blue" icon={<IconUsers/>} />
         <Stat label="Lifetime Value" value={GHS0(totalValue)} trend="all contracted jobs" dir="up" tone="green" icon={<IconWallet/>} />
         <Stat label="Active Accounts" value={String(clients.filter(c => c.jobs > 0).length)} trend="with jobs" dir="flat" tone="purple" icon={<IconTrend/>} />

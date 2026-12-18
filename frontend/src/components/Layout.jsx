@@ -3,23 +3,31 @@ import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar.jsx'
 import Topbar from './Topbar.jsx'
 
-const META = {
-  '/':            ['Dashboard', 'Business overview'],
-  '/configurator':['Design Configurator', 'Build · price · quote in real time'],
-  '/leads':       ['Leads', 'Enquiries and their conversion'],
-  '/projects':    ['Projects', 'Every client job, its owner and its next step'],
-  '/quotations':  ['Quotations', 'Estimates and quote pipeline'],
-  '/surveys':     ['Surveys', 'Site measurement & verification'],
-  '/technical-workflow':['Technical Workflow', 'Controlled project release chain'],
-  '/accounts':    ['Accounts', 'Payments and customer balances'],
-  '/production':  ['Production', 'Factory floor tracking'],
-  '/inventory':   ['Inventory', 'Materials and reorder alerts'],
-  '/dispatch':    ['Dispatch', 'Delivery and installation tracking'],
-  '/quality':     ['Quality', 'Release & final checks'],
-  '/reports':     ['Documents & Reports', 'Operational documents and downloads'],
-  '/insights':    ['Insights & KPIs', 'Commercial and operational performance'],
-  '/settings':    ['Settings', 'Company & system configuration'],
+// The page's own <h1> is its title on screen; this map only names the tab.
+const TITLES = {
+  '/':            'Dashboard',
+  '/configurator':'Design Configurator',
+  '/leads':       'Leads',
+  '/whatsapp':    'WhatsApp',
+  '/customers':   'Customers',
+  '/projects':    'Projects',
+  '/quotations':  'Quotes',
+  '/surveys':     'Surveys',
+  '/technical-workflow':'Technical Workflow',
+  '/accounts':    'Accounts',
+  '/drawings':    'Drawings',
+  '/production':  'Production',
+  '/inventory':   'Inventory',
+  '/dispatch':    'Dispatch',
+  '/quality':     'Quality',
+  '/reports':     'Documents & Reports',
+  '/insights':    'Insights & KPIs',
+  '/settings':    'Settings',
 }
+
+// Boards get a wider canvas; single-record forms a narrower one.
+const BOARD = ['/production', '/projects']
+const NARROW = ['/settings']
 
 // Focus pages hide the navigation entirely so the work surface owns the screen.
 // A project carries its own header bar (back, name, work areas, running total),
@@ -30,20 +38,39 @@ const isProjectWorkspace = pathname => /^\/projects\/[^/]+$/.test(pathname)
 export default function Layout() {
   const { pathname } = useLocation()
   const inProject = isProjectWorkspace(pathname)
-  const [title, subtitle] = inProject
-    ? ['Project Workspace', 'Complete project context and next action']
-    : META[pathname] || ['Fabra', '']
   const isFocus = FOCUS.includes(pathname) || inProject
   const [navHidden, setNavHidden] = useState(isFocus)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   useEffect(() => { setNavHidden(isFocus) }, [isFocus])
+
+  useEffect(() => {
+    const base = '/' + (pathname.split('/')[1] || '')
+    document.title = `${inProject ? 'Project' : TITLES[base] || 'Fabra'} · Fabra`
+    setDrawerOpen(false)
+  }, [pathname, inProject])
+
+  // phone/tablet drawer: lock page scroll and close on Esc while open
+  useEffect(() => {
+    if (!drawerOpen) return
+    document.body.style.overflow = 'hidden'
+    const onKey = e => { if (e.key === 'Escape') setDrawerOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => { document.body.style.overflow = ''; window.removeEventListener('keydown', onKey) }
+  }, [drawerOpen])
+
+  const width = isFocus ? ' content-wide'
+    : BOARD.includes(pathname) ? ' content-board'
+    : NARROW.includes(pathname) ? ' content-narrow' : ''
+
   return (
     <div className="shell">
-      <Sidebar hidden={navHidden} onToggle={() => setNavHidden(v => !v)} />
+      <Sidebar hidden={navHidden} open={drawerOpen} onToggle={() => setNavHidden(v => !v)} />
+      {drawerOpen && <div className="nav-scrim" onClick={() => setDrawerOpen(false)} />}
       <div className="main-col">
         {/* a project renders its own header bar, so the app topbar steps aside */}
-        {!inProject && <Topbar title={title} subtitle={subtitle}
-          navHidden={navHidden} onShowNav={() => setNavHidden(false)} />}
-        <main className={`content${isFocus ? ' content-wide' : ''}`}><Outlet /></main>
+        {!inProject && <Topbar navHidden={navHidden}
+          onShowNav={() => setNavHidden(false)} onOpenDrawer={() => setDrawerOpen(true)} />}
+        <main className={`content${width}`}><Outlet /></main>
       </div>
     </div>
   )

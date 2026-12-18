@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { PageHead, Badge } from '../components/ui.jsx'
+import { PageHead, Badge, Stat, Stats as KpiStrip } from '../components/ui.jsx'
 import { IconWhatsApp, IconPlus } from '../components/icons.jsx'
 import {
   getAgentStatus, getAgentStats, listAgentInbox, getAgentConversation, agentMediaUrl, runAgent,
@@ -8,7 +8,7 @@ import {
   takeOverConversation, handBackConversation, blockConversation, sendAgentFollowup,
 } from '../lib/api.js'
 import { useLiveRefresh } from '../lib/live.js'
-import { timeAgo } from '../lib/whatsapp.js'
+import { timeAgo, GHS0 } from '../lib/whatsapp.js'
 import '../styles/agent-inbox.css'
 
 const KIND = {
@@ -57,21 +57,22 @@ function Thread({ conv }) {
 
 function Stats({ stats }) {
   if (!stats) return null
+  // the four a rep acts on first; the rest fold behind "More"
   const tiles = [
+    ['Needs you', stats.needs_you, stats.needs_you ? 'red' : undefined],
+    ['To review', stats.to_review, stats.to_review ? 'orange' : undefined],
+    ['Quotes sent', stats.quotes_sent],
+    ['Quoted today', GHS0(stats.quoted_value)],
     ['Messages today', stats.messages_in],
     ['Replies sent', stats.replies_sent],
-    ['Quotes sent', stats.quotes_sent],
-    ['Quoted today', ghs(stats.quoted_value)],
-    ['To review', stats.to_review],
     ['Open handoffs', stats.handoffs_open],
     ['Median review', stats.median_review_minutes == null ? '—' : `${stats.median_review_minutes} min`],
-    ['Needs you', stats.needs_you],
     ['Handled by agent', stats.handled_by_agent_pct == null ? '—' : `${stats.handled_by_agent_pct}%`],
     ['AI cost today', `$${Number(stats.ai_cost_usd || 0).toFixed(2)}`],
   ]
-  return <div className="ai-stats">
-    {tiles.map(([label, value]) => <div key={label} className="card ai-stat"><b>{value}</b><small>{label}</small></div>)}
-  </div>
+  return <KpiStrip>
+    {tiles.map(([label, value, tone]) => <Stat key={label} label={label} value={value} tone={tone} />)}
+  </KpiStrip>
 }
 
 function Activity({ conv }) {

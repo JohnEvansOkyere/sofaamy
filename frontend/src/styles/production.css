@@ -20,9 +20,7 @@
 .completed-projects-head > div > span {
   color:var(--navy-500);
   font-size:9px;
-  font-weight:800;
-  letter-spacing:.08em;
-  text-transform:uppercase;
+  font-weight:600;
 }
 
 .completed-projects-head h2 {
@@ -56,9 +54,7 @@
   width:min(360px, 100%);
   color:var(--ink-3);
   font-size:9.5px;
-  font-weight:700;
-  letter-spacing:.04em;
-  text-transform:uppercase;
+  font-weight:600;
 }
 
 .completed-search input {
@@ -127,3 +123,24 @@
     flex-direction:column;
   }
 }
+
+/* ── factory board ── columns never shrink below a readable card; the row
+   scrolls sideways instead, and long columns scroll inside themselves. */
+.factory-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(236px,1fr);gap:var(--s3);
+  overflow-x:auto;padding-bottom:var(--s2);margin-bottom:var(--s6);scroll-snap-type:x proximity;align-items:start;}
+.factory-col{scroll-snap-align:start;background:#EEF0F3;border-radius:var(--radius);padding:var(--s2);min-width:0;}
+.factory-col-head{display:flex;align-items:center;gap:8px;padding:4px 6px 10px;}
+.factory-col-head b{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.factory-step{width:20px;height:20px;flex-shrink:0;border-radius:6px;background:#fff;color:var(--ink-2);border:1px solid var(--line);
+  font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;}
+.factory-step.done{background:var(--green-soft);color:var(--green);border-color:transparent;}
+.factory-count{margin-left:auto;font-size:12px;font-weight:500;color:var(--ink-3);font-variant-numeric:tabular-nums;}
+.factory-col-body{display:flex;flex-direction:column;gap:var(--s2);max-height:calc(100vh - 300px);overflow-y:auto;min-height:56px;}
+.factory-card{display:block;padding:12px;box-shadow:0 1px 2px rgba(16,24,40,.04);}
+.factory-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.factory-card-top .t-mono{font-size:12px;color:var(--ink-2);}
+.factory-client{font-size:13.5px;font-weight:600;color:var(--ink);margin:8px 0 1px;line-height:18px;}
+.factory-product{font-size:12.5px;color:var(--ink-3);margin-bottom:6px;}
+.factory-release{font-size:11.5px;color:var(--navy-500);font-variant-numeric:tabular-nums;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.factory-foot{display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums;}
+.factory-block{font-size:12px;margin-top:6px;color:var(--orange);}

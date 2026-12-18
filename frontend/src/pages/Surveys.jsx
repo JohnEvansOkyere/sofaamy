@@ -115,7 +115,7 @@ export default function Surveys() {
 
   return (
     <>
-      <PageHead title="Site Surveys" subtitle="Live project-linked measurement scheduling and field accountability.">
+      <PageHead title="Site Surveys">
         <span className="survey-live"><i/> Live sync · {payload.generated_at ? new Date(payload.generated_at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : 'connecting'}</span>
         <button className="btn btn-primary" onClick={openCreate}><IconPlus/> Schedule Survey</button>
       </PageHead>
@@ -147,7 +147,7 @@ export default function Surveys() {
         </form>
       </Card>}
 
-      <div className="grid g-4 mb">
+      <div className="stats">
         <Stat label="Surveys This Week" value={stats.this_week || 0} trend="live schedule" dir="flat" tone="blue" icon={<IconRuler/>}/>
         <Stat label="Completed" value={stats.completed || 0} trend="all recorded" dir="flat" tone="green" icon={<IconCheck/>}/>
         <Stat label="Scheduled" value={stats.scheduled || 0} trend={stats.next ? `next ${formatWhen(stats.next)}` : 'none pending'} dir="flat" tone="orange" icon={<IconClock/>}/>

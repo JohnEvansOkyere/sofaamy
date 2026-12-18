@@ -62,60 +62,55 @@ export default function Production() {
 
   return (
     <>
-      <PageHead title="Production Pipeline" subtitle="Only projects released by Technical with a current approved factory pack appear here.">
+      <PageHead title="Production Pipeline">
         {live
           ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
           : <span className="badge b-orange"><span className="bdot"/>Backend offline — start the API</span>}
       </PageHead>
 
-      <div className="grid g-4 mb">
+      <div className="stats">
         <Stat label="Jobs in Factory" value={String(inFactory.length)} trend={`${active.length} active total`} dir="flat" tone="blue" icon={<IconFactory/>} />
         <Stat label="Ready for Cutting" value={String(factoryJobs.filter(j => j.stage === 'pending').length)} trend="Approved factory releases" dir="flat" tone="green" icon={<IconLayers/>} />
         <Stat label="Awaiting QA" value={String(factoryJobs.filter(j => j.stage === 'qa').length)} trend={factoryJobs.some(j => j.stage === 'qa' && j.qc === 'rework') ? 'rework flagged' : 'on track'} dir="flat" tone="purple" icon={<IconCheck/>} />
         <Stat label="Dispatch & Install" value={String(factoryJobs.filter(j => ['dispatch','install'].includes(j.stage)).length)} trend="Released production jobs" dir="flat" tone="blue" icon={<IconTruck/>} />
       </div>
 
-      <div className="section-title">Factory Board</div>
-      <div style={{ overflowX:'auto', paddingBottom:8 }}>
-        <div style={{ display:'flex', gap:12, minWidth:1350 }}>
-          {BOARD.map((col, ci) => (
-            <div key={col.key} style={{ flex:'1 0 165px' }}>
-              <div className="flex between items-center" style={{ padding:'0 4px 10px' }}>
-                <span className="flex items-center gap-sm">
-                  <span style={{ width:22,height:22,borderRadius:6,background:col.key==='done'?'var(--green)':'var(--navy-600)',color:'#fff',fontSize:11,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center' }}>{ci+1}</span>
-                  <b style={{ fontSize:12 }}>{col.label}</b>
-                </span>
-                <span className="muted" style={{ fontSize:11 }}>{col.jobs.length}</span>
-              </div>
-              <div style={{ background:'var(--bg)', borderRadius:10, padding:8, minHeight:140 }}>
-                {col.jobs.map(j => (
-                  <Link key={j.id} className="card" style={{ display:'block', padding:12, marginBottom:8, cursor:'pointer' }}
-                    to={`/production/${j.job_number}`} title="Open factory workspace">
-                    <div className="flex between items-center">
-                      <span className="t-mono" style={{ fontSize:11.5 }}>{j.id}</span>
-                      <Badge tone={j.legacy_active ? 'gold' : 'green'}>
-                        {j.legacy_active ? 'Existing work' : 'Released'}
-                      </Badge>
-                    </div>
-                    <div className="t-strong" style={{ fontSize:12.5, margin:'6px 0 2px' }}>{j.client}</div>
-                    <div className="muted" style={{ fontSize:11.5, marginBottom:6 }}>{j.product}</div>
-                    <div className="t-mono" style={{ fontSize:10.5, color:'var(--navy-500)', marginBottom:7 }}>
-                      {j.factory_release?.release_number || 'Pre-release-chain production record'}
-                    </div>
-                    <Progress value={j.progress} />
-                    <div className="flex between" style={{ marginTop:7, fontSize:11 }}>
-                      <span className="muted">{j.qc === 'rework' && col.key === 'qa' ? '⟲ rework' : `Opened ${j.due}`}</span>
-                      <span className="muted">{j.progress}%</span>
-                    </div>
-                    {j.block && col.key === 'pending' &&
-                      <div className="muted" style={{ fontSize:10.5, marginTop:6, color:'var(--orange)' }}>⚠ {j.block}</div>}
-                  </Link>
-                ))}
-                {!col.jobs.length && <div className="muted center" style={{ fontSize:11.5, padding:'20px 0' }}>—</div>}
-              </div>
+      <div className="section-title">Factory board</div>
+      <div className="factory-board">
+        {BOARD.map((col, ci) => (
+          <section key={col.key} className="factory-col">
+            <header className="factory-col-head">
+              <span className={`factory-step${col.key === 'done' ? ' done' : ''}`}>{ci+1}</span>
+              <b>{col.label}</b>
+              <span className="factory-count">{col.jobs.length}</span>
+            </header>
+            <div className="factory-col-body">
+              {col.jobs.map(j => (
+                <Link key={j.id} className="card factory-card"
+                  to={`/production/${j.job_number}`} title="Open factory workspace">
+                  <div className="factory-card-top">
+                    <span className="t-mono">{j.id}</span>
+                    <Badge tone={j.legacy_active ? 'gold' : 'green'}>
+                      {j.legacy_active ? 'Existing' : 'Released'}
+                    </Badge>
+                  </div>
+                  <div className="factory-client">{j.client}</div>
+                  <div className="factory-product">{j.product}</div>
+                  <div className="factory-release">
+                    {j.factory_release?.release_number || 'Pre-release-chain record'}
+                  </div>
+                  <Progress value={j.progress} />
+                  <div className="factory-foot">
+                    <span>{j.qc === 'rework' && col.key === 'qa' ? '⟲ rework' : `Opened ${j.due}`}</span>
+                    <span>{j.progress}%</span>
+                  </div>
+                  {j.block && col.key === 'pending' &&
+                    <div className="factory-block">⚠ {j.block}</div>}
+                </Link>
+              ))}
             </div>
-          ))}
-        </div>
+          </section>
+        ))}
       </div>
       {!active.length && <div className="quote-empty">
         No active projects are currently moving through production. Technically released projects will appear here automatically.
@@ -126,7 +121,6 @@ export default function Production() {
           <div>
             <span>Production archive</span>
             <h2>Completed Projects <small>{completed.length}</small></h2>
-            <p>Completed jobs leave the active factory pipeline but retain their approved release and production history.</p>
           </div>
           <label className="completed-search">
             <span>Search completed projects</span>

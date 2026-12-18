@@ -6,7 +6,7 @@ import { IconPlus } from '../components/icons.jsx'
 export default function Settings() {
   return (
     <>
-      <PageHead title="Settings" subtitle="Company profile, team, roles and pricing rules." />
+      <PageHead title="Settings" />
 
       <div className="grid mb" style={{ gridTemplateColumns:'1fr 1.4fr' }}>
         <Card title="Company Profile">

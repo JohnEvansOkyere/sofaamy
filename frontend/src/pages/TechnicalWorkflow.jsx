@@ -789,7 +789,7 @@ export default function TechnicalWorkflow() {
 
   return (
     <>
-      <PageHead title="Technical Workflow" subtitle="One controlled path from site measurement and extraction to drawing approval and factory release.">
+      <PageHead title="Technical Workflow">
         <Badge tone="blue">Frame · Frameless · Balustrade</Badge>
       </PageHead>
 

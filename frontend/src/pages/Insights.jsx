@@ -25,7 +25,7 @@ export default function Insights() {
 
   if (!data) return (
     <>
-      <PageHead title="Insights & KPIs" subtitle="Loading live management numbers…"/>
+      <PageHead title="Insights & KPIs"/>
       <div className="card card-pad insights-loading">Connecting to the live business data…</div>
     </>
   )
@@ -43,8 +43,7 @@ export default function Insights() {
 
   return (
     <>
-      <PageHead title="Insights & KPIs"
-        subtitle="Live commercial, cash, project and factory performance—without invented margin or waste figures.">
+      <PageHead title="Insights & KPIs">
         <Badge tone="green">Live · from database</Badge>
         <Link to="/" className="btn btn-ghost">← Command Centre</Link>
         <Link to="/reports" className="btn btn-primary"><IconFile/> Documents & Reports</Link>
@@ -55,7 +54,7 @@ export default function Insights() {
         <p><b>Management view</b><span>Current-month cash is combined with live all-time pipeline and operational positions. Margin and waste will appear only after those costs are captured reliably.</span></p>
       </div>
 
-      <div className="grid g-4 insights-kpis">
+      <div className="stats insights-kpis">
         <Stat label="Collected This Month" value={GHS0(data.revenue_month)}
           trend={`${metrics.collection_pct}% lifetime collection rate`} dir="up"
           tone="green" icon={<IconWallet/>} />

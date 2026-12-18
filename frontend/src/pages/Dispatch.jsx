@@ -44,13 +44,13 @@ export default function Dispatch() {
 
   return (
     <>
-      <PageHead title="Dispatch & Install" subtitle="Deliveries, installation and job close-out — balance collected on delivery.">
+      <PageHead title="Dispatch & Install">
         {live
           ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
           : <span className="badge b-orange"><span className="bdot"/>Backend offline</span>}
       </PageHead>
 
-      <div className="grid g-4 mb">
+      <div className="stats">
         <Stat label="Ready to Dispatch" value={String(ready.length)} trend="passed QA" dir="flat" tone="blue" icon={<IconTruck/>} />
         <Stat label="On Site / Installing" value={String(installing.length)} trend="crews out" dir="flat" tone="orange" icon={<IconTruck/>} />
         <Stat label="Balance to Collect" value={GHS0(balanceDue)} trend="due on delivery" dir="flat" tone="purple" icon={<IconWallet/>} />

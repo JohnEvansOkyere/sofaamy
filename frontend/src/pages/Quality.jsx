@@ -29,7 +29,7 @@ function PreProductionQc({ projects }) {
   const visible = projects.filter(row => row.status !== 'not_ready' || row.latest_check)
 
   return <>
-    <div className="grid g-4 mb">
+    <div className="stats">
       <Stat label="Ready for Check" value={String(projects.filter(row => row.status === 'ready_for_check').length)} trend="procurement complete" dir="flat" tone="blue" icon={<IconClock/>} />
       <Stat label="On Hold" value={String(projects.filter(row => row.status === 'hold').length)} trend="factory blocked" dir="flat" tone="orange" icon={<IconShield/>} />
       <Stat label="Re-check Required" value={String(projects.filter(row => row.status === 'stale').length)} trend="controlled input changed" dir="flat" tone="purple" icon={<IconLayers/>} />
@@ -72,7 +72,7 @@ function FinalProductionQa({ jobs, checks, onOpen }) {
     ? Math.round(checks.reduce((sum, check) => sum + check.score, 0) / checks.length) : 0
 
   return <>
-    <div className="grid g-4 mb">
+    <div className="stats">
       <Stat label="Awaiting Inspection" value={String(queue.length)} trend="at the final QA gate" dir="flat" tone="orange" icon={<IconClock/>} />
       <Stat label="Pass Rate" value={checks.length ? `${Math.round(passes.length / checks.length * 100)}%` : '—'} trend={`${checks.length} inspections`} dir="up" tone="green" icon={<IconCheck/>} />
       <Stat label="Rework Flagged" value={String(rework.length)} trend={rework[0]?.job || 'none'} dir="flat" tone="purple" icon={<IconShield/>} />
@@ -137,7 +137,7 @@ export default function Quality() {
   }
 
   return <>
-    <PageHead title="Quality Control" subtitle="Two enforced gates: verify the project before factory release, then inspect the finished work before dispatch.">
+    <PageHead title="Quality Control">
       {live
         ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
         : <span className="badge b-orange"><span className="bdot"/>Backend offline</span>}

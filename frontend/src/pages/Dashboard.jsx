@@ -165,13 +165,13 @@ function SalesDashboard({ leads }) {
   const widest = Math.max(summary.created.count, 1)
 
   return <>
-    <div className="sales-kpis">
+    <div className="stats">
       {[['created', 'Created enquiry', summary.created],
         ['quoted', 'Newly quoted', summary.quoted],
         ['won', 'Won', summary.won],
         ['lost', 'Lost', summary.lost]].map(([key, label, value]) =>
-        <div key={key} className={`sales-kpi ${key}`}>
-          <b>{value.count}</b><span>{label}</span><small>{GHS0(value.value)}</small>
+        <div key={key} className="stat" data-tone={key === 'lost' && value.count ? 'red' : undefined}>
+          <div className="lbl">{label}</div><div className="val">{value.count}</div><div className="meta">{GHS0(value.value)}</div>
         </div>)}
     </div>
 
@@ -249,7 +249,7 @@ export default function Dashboard() {
 
   if (!data) return (
     <>
-      <PageHead title="Business Command Centre" subtitle="Connecting every project, payment and factory action…"/>
+      <PageHead title="Dashboard"/>
       <div className="card card-pad command-loading">
         <span className="command-loading-spinner" aria-hidden="true" />
         <IconTrend /><b>Loading…</b>
@@ -273,15 +273,12 @@ export default function Dashboard() {
 
   return (
     <>
-      <PageHead title="Business Command Centre"
-        subtitle={role === 'management'
-          ? 'A live view of projects, sales, accounts, technical work and production.'
-          : ROLE_FOCUS[role]?.sub}>
+      <PageHead title="Dashboard">
         <label className="dashboard-role-select">View as<select value={role} onChange={event => {
           setRole(event.target.value)
           localStorage.setItem('sofaamy-dashboard-role', event.target.value)
         }}>{ROLE_OPTIONS.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        <Link to="/insights" className="btn btn-primary"><IconChart/> Insights & KPIs</Link>
+        <Link to="/insights" className="btn btn-ghost"><IconChart/> Insights & KPIs</Link>
         <Link to="/configurator" className="btn btn-gold"><IconCube/> New Design</Link>
       </PageHead>
 

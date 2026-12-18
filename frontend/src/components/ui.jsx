@@ -24,29 +24,35 @@ export function Card({ title, sub, action, children, pad = true, className = '' 
   )
 }
 
-const TONE = {
-  green:{ bg:'var(--green-soft)', fg:'var(--green)' },
-  blue:{ bg:'var(--blue-soft)', fg:'var(--navy-600)' },
-  orange:{ bg:'var(--orange-soft)', fg:'var(--orange)' },
-  purple:{ bg:'var(--purple-soft)', fg:'var(--purple)' },
-  gold:{ bg:'var(--gold-soft)', fg:'#9A7D0A' },
-}
-export function Stat({ label, value, trend, dir = 'flat', tone = 'blue', icon }) {
-  const t = TONE[tone] || TONE.blue
+// One KPI design everywhere: label, value, optional meta line, and at most a
+// small tone dot. Icons are accepted for compatibility but not drawn.
+export function Stat({ label, value, trend, dir = 'flat', tone }) {
   return (
-    <div className="stat">
-      {icon && <div className="ico" style={{ background:t.bg, color:t.fg }}>{icon}</div>}
+    <div className="stat" data-tone={tone}>
       <div className="lbl">{label}</div>
       <div className="val">{value}</div>
       {trend && (
         <div className={`trend ${dir}`}>
-          {dir==='up' && <IconArrowUp style={{width:13,height:13}}/>}
-          {dir==='down' && <IconArrowDown style={{width:13,height:13}}/>}
+          {dir==='up' && <IconArrowUp/>}
+          {dir==='down' && <IconArrowDown/>}
           {trend}
         </div>
       )}
     </div>
   )
+}
+
+// A KPI strip: the first `primary` tiles show, the rest fold behind "More".
+export function Stats({ children, primary = 4 }) {
+  const tiles = [children].flat(Infinity).filter(Boolean)
+  const shown = tiles.slice(0, primary), rest = tiles.slice(primary)
+  return <>
+    <div className="stats">{shown}</div>
+    {rest.length > 0 && <details className="stats-more">
+      <summary>{rest.length} more</summary>
+      <div className="stats">{rest}</div>
+    </details>}
+  </>
 }
 
 export const Badge = ({ children, tone }) =>

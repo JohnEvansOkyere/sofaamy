@@ -553,7 +553,7 @@ export default function Quotations() {
 
   return (
     <>
-      <PageHead title="Quotations" subtitle="Price approved technical scopes, issue client quotes, record acceptance, and authorize ready projects.">
+      <PageHead title="Quotations">
         {live
           ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
           : <span className="badge b-orange"><span className="bdot"/>Backend offline</span>}
@@ -791,7 +791,7 @@ export default function Quotations() {
       </Card>}
 
       {activePage === 'register' && <>
-      <div className="grid g-4 mb">
+      <div className="stats">
         <Stat label="Open Quotations" value={String(open.length)} trend={`${quotes.filter(q => q.status === 'Sent').length} awaiting reply`} dir="flat" tone="orange" icon={<IconFile/>} />
         <Stat label="Pipeline Value" value={GHS0(open.reduce((sum, quote) => sum + quote.total, 0))} trend={`${open.length} open`} dir="up" tone="blue" icon={<IconWallet/>} />
         <Stat label="Won" value={String(won.length)} trend={`${GHS0(wonValue)} accepted`} dir="up" tone="green" icon={<IconCheck/>} />

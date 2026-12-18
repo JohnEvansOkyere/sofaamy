@@ -7,7 +7,7 @@
 .quote-create-modal h4{margin-bottom:5px}
 .quote-create-modal>p{color:var(--ink-3);font-size:13px;line-height:1.55;margin:0 0 20px}
 .quote-create-modal>label,.quote-create-dates label{display:flex;flex-direction:column;gap:6px;
-  color:var(--ink-2);font-size:12px;font-weight:750}
+  color:var(--ink-2);font-size:12px;font-weight:600}
 .quote-create-modal select,.quote-create-modal input{width:100%;box-sizing:border-box;border:1px solid var(--line);
   border-radius:8px;background:#fff;padding:10px 11px;color:var(--ink);font:inherit}
 .quote-create-modal select:focus,.quote-create-modal input:focus{outline:0;border-color:var(--navy-500);
@@ -15,7 +15,7 @@
 .quote-create-dates{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
 .quote-create-empty{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--gold-soft);
   color:var(--ink-2);font-size:12px}
-.quote-create-empty a{font-weight:750;color:var(--navy-600)}
+.quote-create-empty a{font-weight:600;color:var(--navy-600)}
 @media(max-width:760px){.quote-create-dates{grid-template-columns:1fr}.quote-register-table .row-actions{opacity:1}}
 
 /* WhatsApp agent quotes */

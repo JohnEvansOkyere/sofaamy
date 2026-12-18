@@ -143,7 +143,7 @@ export default function Accounts() {
 
   return (
     <>
-      <PageHead title="Accounts" subtitle="Record customer payments, clear drawing deposits and monitor outstanding balances.">
+      <PageHead title="Accounts">
         {live
           ? <Badge tone="green">Live · from database</Badge>
           : <Badge tone="orange">Backend offline</Badge>}
@@ -151,7 +151,7 @@ export default function Accounts() {
 
       {error && <div className="accounts-alert">⚠ {error}</div>}
 
-      <div className="grid g-3 mb">
+      <div className="stats">
         <Stat label="Contract value" value={GHS0(totals.contract)} trend={`${jobs.length} customer accounts`} dir="flat" tone="blue" icon={<IconFile />} />
         <Stat label="Payments received" value={GHS0(totals.received)} trend="Deposits and balances" dir="up" tone="green" icon={<IconCheck />} />
         <Stat label="Total receivables" value={GHS0(totals.balance)} trend="Remaining contract balances" dir="flat" tone="purple" icon={<IconWallet />} />

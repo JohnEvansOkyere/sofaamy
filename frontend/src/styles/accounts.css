@@ -10,7 +10,8 @@
 
 .accounts-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(330px, .8fr);
+  grid-template-columns: minmax(0, 1fr) 360px;
+  align-items: start;
   gap: 18px;
   align-items: start;
 }
@@ -28,7 +29,7 @@
   border-radius: 7px;
   color: var(--ink-2);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight:600;
 }
 
 .accounts-filters button.active {
@@ -70,9 +71,7 @@
 .accounts-form label > span {
   color: var(--ink-3);
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  font-weight:600;
 }
 
 .accounts-summary b {
@@ -84,9 +83,9 @@
   display: grid;
   gap: 10px;
   padding: 14px;
-  border: 1px solid rgba(212, 172, 13, .35);
-  border-radius: 10px;
-  background: var(--gold-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
 }
 
 .accounts-form label {
@@ -124,7 +123,7 @@
   border-radius: 9px;
   background: var(--green-soft);
   color: var(--green);
-  font-weight: 700;
+  font-weight:600;
 }
 
 .accounts-paid svg { width: 18px; height: 18px; }
@@ -147,8 +146,6 @@
 .accounts-history h4 {
   color: var(--ink-2);
   font-size: 11px;
-  letter-spacing: .05em;
-  text-transform: uppercase;
 }
 
 .accounts-history > div:not(.accounts-empty) {

@@ -16,7 +16,7 @@
 }
 .quality-scopes button:hover { border-color:var(--navy-400); background:#f6fafc; }
 .quality-scopes button.active { border-color:var(--navy-600); background:var(--navy-700); color:#fff; }
-.quality-scopes span { font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; opacity:.7; }
+.quality-scopes span { font-size:9px; font-weight:600; opacity:.7; }
 .quality-scopes b { font-size:14px; }
 .quality-scopes em { font-size:10.5px; font-style:normal; opacity:.75; }
 
@@ -32,7 +32,7 @@
 .quality-check-grid label:last-child { grid-column:1 / -1; }
 .quality-check-grid input { width:16px; height:16px; flex:0 0 16px; accent-color:var(--green); }
 .quality-form-grid { display:grid; grid-template-columns:minmax(180px, .65fr) minmax(260px, 1.35fr); gap:10px; }
-.quality-form-grid label { display:grid; gap:5px; color:var(--ink-2); font-size:10.5px; font-weight:700; }
+.quality-form-grid label { display:grid; gap:5px; color:var(--ink-2); font-size:10.5px; font-weight:600; }
 .quality-form-grid input, .quality-form-grid textarea { width:100%; min-height:39px; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; font-size:12px; outline:none; }
 .quality-form-grid textarea { min-height:66px; resize:vertical; }
 .quality-form-grid input:focus, .quality-form-grid textarea:focus { border-color:var(--navy-500); box-shadow:0 0 0 2px rgba(22,73,112,.08); }

@@ -28,13 +28,13 @@ export default function Drawings() {
   const pending = projects.filter(row => !row.ready_for_qc && !row.released_to_qc_at)
 
   return <>
-    <PageHead title="Drawings" subtitle="Every project Accounts has released to Technical — draw each item, mark items not required, then submit the project to QC.">
+    <PageHead title="Drawings">
       {live
         ? <span className="badge b-green"><span className="bdot"/>Live · from database</span>
         : <span className="badge b-orange"><span className="bdot"/>Backend offline</span>}
     </PageHead>
 
-    <div className="grid g-4 mb">
+    <div className="stats">
       <Stat label="Awaiting Drawing Work" value={String(pending.length)} trend="items still pending" dir="flat" tone="orange" icon={<IconClock/>} />
       <Stat label="Ready for QC" value={String(readyToSubmit.length)} trend="every item resolved" dir="flat" tone="blue" icon={<IconLayers/>} />
       <Stat label="Submitted to QC" value={String(submitted.length)} trend="handed to QA/QC" dir="up" tone="green" icon={<IconCheck/>} />

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge } from '../components/ui.jsx'
+import { Badge, PageHead } from '../components/ui.jsx'
 import { IconPlus, IconWhatsApp } from '../components/icons.jsx'
 import {
   createQuoteWorkspace, listAgentInbox, listLeads, listQuoteWorkspaces,
@@ -90,6 +90,7 @@ export default function QuoteRegister() {
   }
 
   return <>
+    <PageHead title="Quotes"/>
     {error && <div className="quote-register-notice">⚠ {error}</div>}
 
     <div className="register-bar">
