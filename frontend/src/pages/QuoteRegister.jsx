@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge } from '../components/ui.jsx'
-import { IconPlus } from '../components/icons.jsx'
+import { IconPlus, IconWhatsApp } from '../components/icons.jsx'
 import {
-  createQuoteWorkspace, listLeads, listQuoteWorkspaces,
+  createQuoteWorkspace, listAgentInbox, listLeads, listQuoteWorkspaces,
 } from '../lib/api.js'
 import { useLiveRefresh } from '../lib/live.js'
 import { GHS0 } from '../lib/whatsapp.js'
@@ -39,13 +39,16 @@ export default function QuoteRegister() {
   const [form, setForm] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [waChats, setWaChats] = useState({})  // project_id → WhatsApp conversation id
 
   const scope = SCOPES.some(([key]) => key === searchParams.get('scope'))
     ? searchParams.get('scope') : 'active'
-  const refresh = () => Promise.all([listQuoteWorkspaces(), listLeads()])
-    .then(([workspaces, leadData]) => {
+  const whatsappOnly = searchParams.get('source') === 'whatsapp'
+  const refresh = () => Promise.all([listQuoteWorkspaces(), listLeads(), listAgentInbox().catch(() => [])])
+    .then(([workspaces, leadData, chats]) => {
       setRows(workspaces)
       setLeads(leadData.leads || [])
+      setWaChats(Object.fromEntries(chats.filter(c => c.project_id).map(c => [c.project_id, c.id])))
     })
     .catch(error => setError(messageFrom(error)))
   useEffect(() => { refresh() }, [])
@@ -58,11 +61,17 @@ export default function QuoteRegister() {
     const term = search.trim().toLowerCase()
     return rows.filter(row => (
       (scope === 'all' || row.scope === scope)
+      && (!whatsappOnly || waChats[row.project_id])
       && (!term || [row.project_name, row.project_number, row.client_name,
         row.opportunity_number, row.default_quote].some(value => (
         String(value || '').toLowerCase().includes(term))))
     ))
-  }, [rows, scope, search])
+  }, [rows, scope, search, whatsappOnly, waChats])
+  const setParam = (key, value) => {
+    const next = new URLSearchParams(searchParams)
+    value ? next.set(key, value) : next.delete(key)
+    setSearchParams(next)
+  }
 
   async function submit(event) {
     event.preventDefault()
@@ -88,9 +97,17 @@ export default function QuoteRegister() {
         {SCOPES.map(([key, label]) => <button key={key}
           type="button"
           className={scope === key ? 'active' : ''}
-          onClick={() => setSearchParams(key === 'active' ? {} : { scope:key })}>
-          {label}<em>{rows.filter(row => key === 'all' || row.scope === key).length}</em>
+          onClick={() => setParam('scope', key === 'active' ? '' : key)}>
+          {label}<em>{rows.filter(row => (key === 'all' || row.scope === key)
+            && (!whatsappOnly || waChats[row.project_id])).length}</em>
         </button>)}
+      </div>
+      <div className="register-scopes">
+        <button type="button" className={whatsappOnly ? 'active' : ''}
+          onClick={() => setParam('source', whatsappOnly ? '' : 'whatsapp')}>
+          <IconWhatsApp className="register-wa-icon"/>WhatsApp
+          <em>{rows.filter(row => (scope === 'all' || row.scope === scope) && waChats[row.project_id]).length}</em>
+        </button>
       </div>
       <input className="register-search" value={search}
         placeholder="Search project, lead, client or quote…"
@@ -110,7 +127,9 @@ export default function QuoteRegister() {
         </tr></thead>
         <tbody>
           {visible.map(row => <tr key={row.project_id}>
-            <td><b>{row.project_name}</b><small>
+            <td><b>{waChats[row.project_id] && <Link className="register-wa" to={`/whatsapp?c=${waChats[row.project_id]}`}
+                title="Created by the WhatsApp agent — open the chat"><IconWhatsApp/></Link>}{row.project_name}</b>
+              <small>
               {row.project_number}{row.opportunity_number ? ` · ${row.opportunity_number}` : ''}
             </small></td>
             <td><b>{row.default_quote || 'Generated after design'}</b>

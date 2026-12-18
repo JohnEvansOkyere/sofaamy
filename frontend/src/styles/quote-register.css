@@ -17,3 +17,8 @@
   color:var(--ink-2);font-size:12px}
 .quote-create-empty a{font-weight:750;color:var(--navy-600)}
 @media(max-width:760px){.quote-create-dates{grid-template-columns:1fr}.quote-register-table .row-actions{opacity:1}}
+
+/* WhatsApp agent quotes */
+.register-wa-icon { width:14px; height:14px; margin-right:6px; vertical-align:-2px; color:#25D366; }
+.register-wa { display:inline-flex; margin-right:6px; vertical-align:-2px; color:#25D366; }
+.register-wa svg { width:15px; height:15px; }
