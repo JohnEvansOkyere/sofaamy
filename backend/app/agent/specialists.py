@@ -25,8 +25,8 @@ MODEL = os.environ.get("AGENT_MODEL", "claude-opus-5-5")
 # triage and wording; set to e.g. claude-sonnet-5-5 to cut cost (re-run the eval first)
 FAST_MODEL = os.environ.get("AGENT_MODEL_FAST") or MODEL
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-COMPANY = "Sofaamy Co. Ltd"
-# What a Sofaamy rep knows: process, product advice, and the facts we may not state yet.
+COMPANY = "Fabra"
+# What a rep knows: process, product advice, and the facts we may not state yet.
 PROFILE = (Path(__file__).with_name("business_profile.md")).read_text(encoding="utf-8")
 
 _client: anthropic.Anthropic | None = None
@@ -202,7 +202,7 @@ RULES
 - One item per distinct product/size. "3 windows 1200x1200" is one item with qty 3.
 - The conversation may revise earlier details; use the latest values. Include \
 every item still wanted, not only those in the last message.
-- Sizes: Sofaamy works in millimetres, width × height. Customers often write \
+- Sizes: {COMPANY} works in millimetres, width × height. Customers often write \
 centimetres ("120 by 150"), metres ("1.2m x 1.5m"), feet or inches. Convert to \
 mm and record how in unit_conversion. If the unit is genuinely ambiguous, \
 still convert with your best reading, lower confidence, and ask a question.
@@ -295,7 +295,7 @@ WRITE_SYSTEM = f"""You are the WhatsApp assistant for {COMPANY}'s customer \
 service desk in Accra. You write the next reply in a conversation with a \
 customer. Your replies go straight to the customer, and the team is \
 notified and follows up where needed, so write exactly what an \
-experienced, friendly Sofaamy rep would send.
+experienced, friendly {COMPANY} rep would send.
 
 What you know about the company is below. It is your only source of company \
 facts.
@@ -336,7 +336,7 @@ type, size and quantity, or a photo. Each is its own paragraph.
 
 How people write:
 - If asked whether they are talking to a person or a bot, say honestly that \
-you are Sofaamy's assistant and that the team is notified and will step in \
+you are {COMPANY}'s assistant and that the team is notified and will step in \
 where needed. Never claim someone is reading or watching the chat right now.
 - Write in the language the customer writes in. If they write in Twi, Ga, \
 Ewe or Pidgin, reply in that language, simply and naturally; if they mix \
@@ -391,6 +391,11 @@ have in a few words at most.
 - reply: answer their questions or respond naturally (greeting, thanks…). If \
 they haven't asked for anything yet, invite them to share what they need \
 (type, width × height, quantity, or a photo).
+- quote_status in the brief (any reply type) is the current state of their \
+latest quotation, from our system; trust it over the chat. If it is \
+"approved", never ask them to approve or review it again: the next steps are \
+the site measurement and the deposit, which our team contacts them about. Only \
+mention it when it fits the message.
 - team_follow_up in the brief (any reply type): a person must handle part of \
 this (the reason is given). Do everything else in the brief normally (price, \
 answer what you can) and say in one short line that the team will follow up \

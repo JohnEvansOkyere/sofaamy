@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -5122,7 +5122,7 @@ def get_shared_project_quote(token: str, db: Session = Depends(get_db)):
 
 @app.post("/api/share/project/{token}/accept")
 def accept_shared_project_quote(
-        token: str, req: schemas.PublicQuoteAcceptIn,
+        token: str, req: schemas.PublicQuoteAcceptIn, background: BackgroundTasks,
         db: Session = Depends(get_db)):
     """Client self-approval from the public share link. Deliberately
     accept-only — Sent/Declined stay staff actions — and the actor is always
@@ -5133,7 +5133,12 @@ def accept_shared_project_quote(
     who = (
         f"Client (self-service): {confirmed_by}" if confirmed_by
         else "Client (self-service)")
-    return _process_quote_workspace_status(db, project, "Accepted", who)
+    already_accepted = project.status == "accepted"
+    result = _process_quote_workspace_status(db, project, "Accepted", who)
+    if not already_accepted:  # confirm on WhatsApp once, if the quote came from there
+        from .agent import coordinator
+        background.add_task(coordinator.quote_approved, project.id)
+    return result
 
 
 @app.post("/api/designs")

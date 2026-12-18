@@ -1,11 +1,11 @@
-# Sofaamy Co. Ltd — what a customer service rep knows
+# Fabra — what a customer service rep knows
 
 This file is read by the WhatsApp agent. Edit it in plain English; it takes
 effect on the next deploy. Anything under "NOT YET CONFIRMED" the agent will
 never state — it tells the customer the team will confirm and flags the rep.
 
 ## Who we are
-- Sofaamy Co. Ltd, a glass and aluminium fabrication and installation company in Accra, Ghana.
+- Fabra, a glass and aluminium fabrication and installation company in Accra, Ghana.
 - We make every item to measure in our own factory, then deliver and install it.
 - We make: aluminium windows and doors (sliding, casement, projected/awning,
   fixed), frameless glass (shower enclosures, glass doors, shop fronts,

@@ -783,6 +783,65 @@ class QuoteAgentTest(unittest.TestCase):
         expected = json.loads(draft.payload_json)["priced"]["totals"]["client_grand_total"]
         self.assertAlmostEqual(main._project_client_quote_totals(project)["client_grand_total"], expected, places=2)
 
+    def test_missing_site_is_asked_once_then_the_quote_goes_out(self):
+        conv = self.inbound("2 sliding windows 1500x1250")
+        with Fakes(triage(location=None), [spec([item()])], [passed(1)], reply="Where is the site?") as fakes:
+            conv = self.send(conv)
+        self.assertEqual(conv.drafts[-1].kind, "ask_details")
+        self.assertEqual(fakes.brief["questions"], [coordinator.ASK_LOCATION])
+        self.inbound("just give me the price")
+        with Fakes(triage(location=None), [spec([item()])], [passed(1)]):
+            conv = self.send(conv)
+        self.assertEqual((conv.drafts[-1].kind, conv.drafts[-1].status), ("quote", "sent"))
+
+    def test_site_answer_fills_the_location(self):
+        conv = self.inbound("2 sliding windows 1500x1250")
+        with Fakes(triage(location=None), [spec([item()])], [passed(1)], reply="Where is the site?"):
+            self.send(conv)
+        self.inbound("Tema")
+        with Fakes(triage(intent="more_details", location="Tema"), [spec([item()])], [passed(1)]):
+            conv = self.send(conv)
+        project = self.db.get(models.Project, conv.project_id)
+        self.assertEqual((project.location, project.items[0].location), ("Tema", "Tema"))
+
+    def _approve_online(self, conv):
+        token = main.project_share_token(conv.project_id)
+        res = TestClient(main.app).post(f"/api/share/project/{token}/accept", json={"confirmed_by": ""})
+        self.db.expire_all()
+        return res, self.db.get(models.WaConversation, conv.id)
+
+    def test_online_approval_is_confirmed_once_and_the_agent_knows(self):
+        conv = self._quoted()
+        before = len(conv.messages)
+        for _ in range(2):
+            res, conv = self._approve_online(conv)
+            self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(conv.messages), before + 1)
+        self.assertIn("received your approval", conv.messages[-1].text)
+        self.assertIn("approved the quotation", conv.escalation)
+        self.inbound("Oh no question, I'm okay")
+        with Fakes(triage(intent="thanks"), [], [], reply="Alright Ama.") as fakes:
+            self.send(conv)
+        self.assertEqual(fakes.brief["quote_status"], "approved")
+
+    def test_approval_still_counts_when_whatsapp_cannot_send(self):
+        conv = self._quoted()
+        conv.last_inbound_at -= timedelta(days=2)
+        self.db.commit()
+        before = len(conv.messages)
+        res, conv = self._approve_online(conv)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self.db.get(models.Project, conv.project_id).status, "accepted")
+        self.assertEqual(len(conv.messages), before)
+        self.assertIn("no WhatsApp confirmation", conv.escalation)
+
+    def test_old_company_name_never_reaches_the_customer(self):
+        conv = self.inbound("hello")
+        with Fakes(triage(intent="greeting"), [], [], reply="Welcome to Sofaamy!"):
+            draft = self.run_agents(conv)
+        self.assertNotIn("sofaamy", draft.message.lower())
+        self.assertIn("Fabra", draft.message)
+
     def test_new_request_after_a_quote_gets_its_own_bms_quote(self):
         conv = self._quoted()
         first_project = conv.project_id

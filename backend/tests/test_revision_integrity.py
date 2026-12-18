@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 TEST_DATABASE_DIR = tempfile.TemporaryDirectory(
     prefix="sofaamy-revision-integrity-")
@@ -1723,7 +1723,8 @@ class LeadPipelineTest(unittest.TestCase):
 
         token = main.project_share_token(project_id)
         result = main.accept_shared_project_quote(
-            token, schemas.PublicQuoteAcceptIn(confirmed_by="Ama Boateng"), self.db)
+            token, schemas.PublicQuoteAcceptIn(confirmed_by="Ama Boateng"),
+                BackgroundTasks(), self.db)
         self.assertEqual(result["status"], "Accepted")
         self.assertEqual(len(result["job_numbers"]), 1)
 
@@ -1743,7 +1744,8 @@ class LeadPipelineTest(unittest.TestCase):
         view = main.get_shared_project_quote(token, self.db)
         self.assertEqual(view["status"], "accepted")
         again = main.accept_shared_project_quote(
-            token, schemas.PublicQuoteAcceptIn(), self.db)
+            token, schemas.PublicQuoteAcceptIn(),
+                BackgroundTasks(), self.db)
         self.assertEqual(again["job_numbers"], result["job_numbers"])
 
     def test_public_share_link_accept_blocked_until_every_item_is_quoted(self):
@@ -1759,7 +1761,8 @@ class LeadPipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(
                 HTTPException, "Save measurements for every design"):
             main.accept_shared_project_quote(
-                token, schemas.PublicQuoteAcceptIn(), self.db)
+                token, schemas.PublicQuoteAcceptIn(),
+                BackgroundTasks(), self.db)
 
     def test_decline_requires_a_reason_and_saving_a_revision_reopens_quote(self):
         lead = self._create(

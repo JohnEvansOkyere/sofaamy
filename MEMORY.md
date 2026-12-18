@@ -783,3 +783,12 @@ KPI tiles are separate cards (min-height 120px, 16px gaps, `auto-fit minmax(200p
 **What was decided:** The writer prompt has layout rules: most replies 1–3 short sentences; longer ones split into short paragraphs with a blank line between; questions numbered one per line. In the price block each item takes three lines (bold name, size and quantity, price) with a blank line between items. The quotation link sits on its own line at the end. `coordinator._tidy` enforces the spacing around prices and link in code. `_drop_sentences` now keeps paragraphs (it used to flatten the reply into one block).
 **Why:** Evans: messages were running all together and were hard to read on a phone.
 **What was rejected:** Splitting a reply into several WhatsApp messages (more sends that can fail halfway, and more notifications for the customer).
+
+## 2026-12-18 (later), WhatsApp agent: asks for the site, confirms online approvals, and is called Fabra
+**What was decided:**
+- The agent asks "Which town or area is the site in?" before it sends a price when the customer hasn't said. It asks once; a customer who ignores it still gets the quote.
+- When a customer approves on the share page, the agent confirms it in the chat with fixed wording and flags a rep ("arrange the site measurement and deposit"). If a rep has taken over the chat, or the 24-hour window is closed, nothing is sent and only the flag is raised. An acceptance recorded by staff sends no message.
+- The agent is given the quote's real status from the BMS on every reply, so it never asks for an approval it already has.
+- Customer-facing name is **Fabra**, not Sofaamy (agent prompts, company profile, fixed wording). A guard rejects any reply containing "Sofaamy", because older chats still have the name in their history. This overrides CLAUDE.md's "anything shown to Sofaamy must be Sofaamy-branded" for the WhatsApp agent.
+**Why:** Evans tested it: the quotation's location showed "—", the agent asked Kobby to approve a quote already approved, and the demo is being given to Sofaamy's competitors to try.
+**What was rejected:** Having the AI write the approval confirmation (fixed wording is instant and can't go wrong). Insisting on a location before any price (loses customers who won't say).

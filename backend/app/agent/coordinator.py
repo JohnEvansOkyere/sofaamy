@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 import anthropic
+import httpx
 from sqlalchemy import func, select, update, or_
 
 from .. import models, schemas
@@ -37,7 +38,12 @@ HANDOFF_INTENTS = ("payment_proof", "complaint", "accept_quote")  # a rep is fla
 FULL_HANDOFF_INTENTS = ("payment_proof", "complaint")  # the agent only acknowledges
 QUOTE_INTENTS = ("quote_request", "more_details", "quote_change")
 MONEY = re.compile(r"(GH₵|GHS|₵)\s*\d|\d[\d,.]*\s*(k\b|GH₵|GHS|₵|cedis?\b)", re.I)  # an amount, not the word
-AGENT = "Sofaamy Assistant"
+AGENT = "Fabra Assistant"
+OLD_NAME = re.compile(r"sofaamy", re.I)  # still in older chats; must never reach a customer
+ASK_LOCATION = "Which town or area is the site in?"
+NO_DETAILS = "Please share the type of window/door/glass, the size (width × height) and the quantity."
+APPROVED = ("Thank you{name} 🙏 We've received your approval of the quotation.\n\n"
+            "Our team will contact you about the site measurement and the deposit.")
 CHECKING = ("Thank you{name}. Our team is checking the details of your quotation "
             "and will send it to you shortly. 🙏")
 HOLDING = "Thank you{name}. A member of our team will get back to you shortly. 🙏"
@@ -365,12 +371,12 @@ def quote_lines(priced: dict) -> str:
 
 
 FALLBACK = {
-    "quote": ("Hello {name}, thank you for contacting Sofaamy.\n\nHere is our price for the items you sent:\n\n"
+    "quote": ("Hello {name}, thank you for contacting Fabra.\n\nHere is our price for the items you sent:\n\n"
               + agents.QUOTE_LINES + "\n\nThis is based on the sizes you shared and becomes final after our team "
               "takes site measurements.\n\nView and approve your quotation here:\n" + agents.QUOTE_LINK),
-    "ask_details": "Hello {name}, thank you for contacting Sofaamy.\n\nTo prepare your quotation, please help us with:\n\n{questions}",
+    "ask_details": "Hello {name}, thank you for contacting Fabra.\n\nTo prepare your quotation, please help us with:\n\n{questions}",
     "handoff": "Hello {name}, thank you for your message.\n\nA member of our team will get back to you shortly. 🙏",
-    "reply": ("Hello {name}, welcome to Sofaamy! What would you like a quotation for?\n\nPlease share:\n\n"
+    "reply": ("Hello {name}, welcome to Fabra! What would you like a quotation for?\n\nPlease share:\n\n"
               "- Type (window, door, shower, glass door…)\n- Size (width × height)\n- Quantity"),
 }
 # mid-conversation: no second welcome
@@ -419,6 +425,8 @@ def _rule_broken(kind, text, said="") -> str:
     plain = text.replace(agents.QUOTE_LINES, "")
     if MONEY.search(plain):
         return "Writer mentioned an amount itself"
+    if OLD_NAME.search(plain):
+        return "Writer used the wrong company name"
     if _unconfirmed(plain, said):
         return "Writer stated an address, a time frame or a time the company hasn't confirmed"
     return ""
@@ -446,6 +454,7 @@ def _tidy(text: str) -> str:
 REWRITE = {
     "Writer left out the price/link placeholders": f"keep {agents.QUOTE_LINES} and {agents.QUOTE_LINK} exactly once each",
     "Writer mentioned an amount itself": "write no amounts or prices yourself; the price block shows them",
+    "Writer used the wrong company name": f"the company is called {agents.COMPANY}; use no other company name",
     "Writer stated an address, a time frame or a time the company hasn't confirmed":
         "give no address, duration, day or clock time; say the team will confirm or contact them",
 }
@@ -504,6 +513,21 @@ def _quoted_items(conv) -> list[str]:
             for i in items]
 
 
+def _quote_status(db, conv) -> str:
+    """Where the customer's latest quote stands in the BMS. They approve it on
+    the web page, so the chat alone doesn't show it."""
+    project = db.get(models.Project, conv.project_id) if conv.project_id else None
+    if project is None:
+        return ""
+    return {"accepted": "approved", "lost": "declined"}.get(project.status, "waiting for approval")
+
+
+def _location_asked(conv) -> bool:
+    """Asked once already: a customer who ignores it still gets the price."""
+    return any(d.status == "sent" and json.loads(d.payload_json or "{}").get("asked_location")
+               for d in conv.drafts)
+
+
 def run_pipeline(db, conv, rep_guidance: str = "", handled=()) -> models.AgentDraft:
     """handled: ids of the inbound messages this run answers; they are marked
     read in the same commit as the draft, so a run killed mid-way leaves
@@ -557,15 +581,24 @@ def run_pipeline(db, conv, rep_guidance: str = "", handled=()) -> models.AgentDr
         complete, questions, issues, confidence = _review(spec, check)
         issues = team_issues + issues
         payload.update(spec=spec.model_dump(), verification=check.model_dump())
-        priced = None if questions or not complete else catalog.price_items(complete, tri.site_location or "")
+        location = tri.site_location or ""
+        if not location and tri.intent == "quote_change":
+            location = json.loads(conv.spec_json or "{}").get("location", "")
+        priced = None if questions or not complete else catalog.price_items(complete, location)
+        unchanged = priced is not None and _line_keys(priced) == _line_keys(_last_sent_quote(conv))
+        if not location and not unchanged and not _location_asked(conv):
+            if not questions and not complete:
+                questions = [NO_DETAILS]
+            questions.append(ASK_LOCATION)
+            payload["asked_location"] = True
         if questions or not complete:
             kind = "ask_details"
             if not questions:
-                questions = ["Please share the type of window/door/glass, the size (width × height) and the quantity."]
+                questions = [NO_DETAILS]
             brief = {"customer_name": name, "questions": questions, "customer_questions": asked,
                      "already_understood": [f"{catalog.product_name(i['product_id'])} {i['width_mm']}×{i['height_mm']} mm × {i['qty']}" for i in complete]}
             payload["questions"] = questions
-        elif _line_keys(priced) == _line_keys(_last_sent_quote(conv)):
+        elif unchanged:
             # nothing changed since the quote they already have: answer, don't re-send it
             kind = "reply"
             brief = {"customer_name": name, "situation": tri.summary, "customer_questions": asked,
@@ -584,7 +617,7 @@ def run_pipeline(db, conv, rep_guidance: str = "", handled=()) -> models.AgentDr
                 brief["quote_already_sent"] = _quoted_items(conv)
                 brief["total_changed"] = abs(last["totals"]["client_grand_total"]
                                              - priced["totals"]["client_grand_total"]) > 0.5
-            conv.spec_json = json.dumps({"items": complete, "location": tri.site_location or ""})
+            conv.spec_json = json.dumps({"items": complete, "location": location})
             # held for a rep only when an item may be missing from the price;
             # side questions (currency, coverage…) are flagged but don't block it
             payload["hold"] = [f"Checker: not quoted — {m}" for m in check.missed_requests]
@@ -592,6 +625,8 @@ def run_pipeline(db, conv, rep_guidance: str = "", handled=()) -> models.AgentDr
         conv.status = "handoff" if team_follow_up else "awaiting_rep"
     if kind != "handoff":
         brief.update(team_follow_up=team_follow_up, team_already_told=already_told)
+    if kind != "quote":  # a new quote needs its own approval
+        brief["quote_status"] = _quote_status(db, conv)
 
     text, writer_notes = _message(kind, brief, messages, rep_guidance, trace, name)
     issues += writer_notes
@@ -753,6 +788,28 @@ def _auto_send(db, draft, public_url: str):
     if follow_up and draft.kind != "handoff":  # sent, but something is left for a rep
         # the headline reason only; the full list stays on the draft's issues
         _escalate(conv, follow_up[0], pause=False)
+        db.commit()
+
+
+def quote_approved(project_id: int):
+    """The customer approved a quotation on its web page: confirm it in their
+    chat and flag a rep for the measurement and deposit. Runs after the page
+    has its answer, so a WhatsApp problem can't affect the approval."""
+    with SessionLocal() as db:
+        conv = db.scalar(select(models.WaConversation).join(models.AgentDraft).where(
+            models.AgentDraft.project_id == project_id).limit(1))
+        if conv is None or conv.status == "blocked":
+            return
+        reason = "Customer approved the quotation: arrange the site measurement and deposit"
+        if not conv.agent_paused:  # otherwise the rep handling the chat answers
+            try:
+                _send(db, conv, APPROVED.format(name=_first_name(conv)), AGENT)
+                conv.status = "awaiting_customer"
+            except (whatsapp.SendError, HTTPException, httpx.HTTPError):
+                reason += " (no WhatsApp confirmation was sent)"
+        # keep an open reason (e.g. a complaint) visible next to this one
+        _escalate(conv, f"{reason}. Also: {conv.escalation}" if conv.escalation else reason, pause=False)
+        conv.updated_at = _now()
         db.commit()
 
 
