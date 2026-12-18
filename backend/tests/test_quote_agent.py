@@ -41,8 +41,9 @@ def setUpModule():
 
 def tearDownModule():
     _NO_SEND.stop()
+    # Directory left for TemporaryDirectory to remove at exit: in a multi-file
+    # run the shared engine may still be using it (see test_revision_integrity).
     main.engine.dispose()
-    TEST_DIR.cleanup()
 
 
 def network_error():

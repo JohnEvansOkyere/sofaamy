@@ -33,9 +33,12 @@ def main() -> None:
     from app import lifecycle
     from app.database import engine
 
+    from alembic.migration import MigrationContext
+
     cfg = Config(str(HERE / "alembic.ini"))
-    tables = set(inspect(engine).get_table_names())
-    if "alembic_version" not in tables and "jobs" in tables:
+    with engine.connect() as conn:
+        current = MigrationContext.configure(conn).get_current_revision()
+    if current is None and "jobs" in set(inspect(engine).get_table_names()):
         # Database created before Alembic: its schema is the baseline.
         print("build.py: existing database without alembic_version, stamping baseline")
         command.stamp(cfg, BASELINE)

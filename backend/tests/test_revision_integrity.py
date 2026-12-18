@@ -24,8 +24,10 @@ from app import lifecycle, main, models, schemas
 def tearDownModule():
     # The engine is module-level, so every test class in this file shares one
     # database. It is disposed once, after the last class has finished.
+    # The directory is not deleted here: when several test files run in one
+    # process the app (and its engine) is imported once, so the database may be
+    # another file's. TemporaryDirectory removes itself at interpreter exit.
     main.engine.dispose()
-    TEST_DATABASE_DIR.cleanup()
 
 
 class RevisionIntegrityTest(unittest.TestCase):

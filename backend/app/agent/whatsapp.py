@@ -114,9 +114,11 @@ def mark_read(message_id: str):
     """Blue ticks plus "typing…" while the agents work (best effort)."""
     try:
         with httpx.Client(timeout=10) as http:
-            http.post(_messages_url(), headers=_headers(), json={
+            r = http.post(_messages_url(), headers=_headers(), json={
                 "messaging_product": "whatsapp", "status": "read", "message_id": message_id,
                 "typing_indicator": {"type": "text"}})
+        if r.status_code >= 400:  # still best effort: record Meta's reason only
+            print(f"whatsapp.mark_read: {r.status_code} {r.text[:300]}")
     except httpx.HTTPError:
         pass
 
