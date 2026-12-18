@@ -251,8 +251,9 @@ def issue_materials(db: Session, job: models.Job) -> list[str]:
 def ensure_engine_materials(db: Session) -> int:
     """Add every known system material without overwriting later real data."""
     added = 0
+    have = set(db.scalars(select(models.Material.code)))
     for code, name, cat, unit, price, stock, reorder in SYSTEM_MATERIALS:
-        if db.scalar(select(models.Material).where(models.Material.code == code)) is None:
+        if code not in have:
             db.add(models.Material(code=code, name=name, category=cat, unit=unit,
                                    unit_price=price, stock=stock, reorder_level=reorder))
             added += 1

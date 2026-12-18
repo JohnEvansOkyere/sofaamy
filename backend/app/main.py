@@ -44,38 +44,58 @@ def _auto_migrate_postgres(conn):
     run against Postgres. Runs on `conn` — the caller holds the advisory lock
     that serializes this DDL across serverless cold starts."""
     from sqlalchemy import text
-    wanted = {
-        "technical_extractions": [("design_id", "INTEGER")],
-        "drawing_tasks": [("design_id", "INTEGER")],
-        "production_releases": [("design_id", "INTEGER")],
-        "quotes": [
-            ("extra_extraction_ids", "TEXT DEFAULT '[]'"),
-            ("pricing_mode", "TEXT DEFAULT 'auto'"),
-        ],
-        "wa_conversations": [
-            ("agent_paused", "INTEGER DEFAULT 0"),
-            ("paused_by", "TEXT DEFAULT ''"),
-            ("escalation", "TEXT DEFAULT ''"),
-            ("escalated_at", "TIMESTAMP"),
-        ],
-        "projects": [
-            ("released_to_qc_at", "TIMESTAMP"),
-            ("released_to_qc_by", "TEXT DEFAULT ''"),
-            ("released_to_technical_at", "TIMESTAMP"),
-            ("released_to_technical_by", "TEXT DEFAULT ''"),
-        ],
-    }
     # ALTER TABLE takes an AccessExclusiveLock even when the column already
     # exists, which deadlocks against live requests during a deploy. Read the
     # catalog first (no exclusive lock) and only ALTER for missing columns.
     have = {(r[0], r[1]) for r in conn.execute(text(
         "SELECT table_name, column_name FROM information_schema.columns "
         "WHERE table_schema = current_schema()"))}
-    for table, cols in wanted.items():
+    for table, cols in _PG_WANTED_COLUMNS.items():
         for name, ddl in cols:
             if (table, name) not in have:
                 conn.execute(text(
                     f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {ddl}"))
+
+
+_PG_WANTED_COLUMNS = {
+    "technical_extractions": [("design_id", "INTEGER")],
+    "drawing_tasks": [("design_id", "INTEGER")],
+    "production_releases": [("design_id", "INTEGER")],
+    "quotes": [
+        ("extra_extraction_ids", "TEXT DEFAULT '[]'"),
+        ("pricing_mode", "TEXT DEFAULT 'auto'"),
+    ],
+    "wa_conversations": [
+        ("agent_paused", "INTEGER DEFAULT 0"),
+        ("paused_by", "TEXT DEFAULT ''"),
+        ("escalation", "TEXT DEFAULT ''"),
+        ("escalated_at", "TIMESTAMP"),
+    ],
+    "projects": [
+        ("released_to_qc_at", "TIMESTAMP"),
+        ("released_to_qc_by", "TEXT DEFAULT ''"),
+        ("released_to_technical_at", "TIMESTAMP"),
+        ("released_to_technical_by", "TEXT DEFAULT ''"),
+    ],
+}
+
+
+def _postgres_bootstrap_needed(conn) -> bool:
+    """Cheap lock-free check: True only if a model table, a late-added column
+    or a system material is missing. Normally False, so cold starts skip the
+    advisory lock entirely instead of queueing behind each other."""
+    from sqlalchemy import text
+    have = {(r[0], r[1]) for r in conn.execute(text(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema()"))}
+    tables = {t for t, _ in have}
+    if not set(Base.metadata.tables) <= tables:
+        return True
+    if any((t, c) not in have
+           for t, cols in _PG_WANTED_COLUMNS.items() for c, _ in cols):
+        return True
+    codes = {r[0] for r in conn.execute(text("SELECT code FROM materials"))}
+    return any(m[0] not in codes for m in lc.SYSTEM_MATERIALS)
 
 
 def _auto_migrate():
@@ -156,6 +176,9 @@ def _startup_init():
     if engine.dialect.name == "postgresql":
         from sqlalchemy import text
         from sqlalchemy.orm import Session
+        with engine.connect() as conn:
+            if not _postgres_bootstrap_needed(conn):
+                return
         with engine.begin() as conn:
             conn.execute(text("SELECT pg_advisory_xact_lock(72991)"))
             Base.metadata.create_all(bind=conn)
