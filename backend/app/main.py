@@ -65,10 +65,17 @@ def _auto_migrate_postgres(conn):
             ("released_to_technical_by", "TEXT DEFAULT ''"),
         ],
     }
+    # ALTER TABLE takes an AccessExclusiveLock even when the column already
+    # exists, which deadlocks against live requests during a deploy. Read the
+    # catalog first (no exclusive lock) and only ALTER for missing columns.
+    have = {(r[0], r[1]) for r in conn.execute(text(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema()"))}
     for table, cols in wanted.items():
         for name, ddl in cols:
-            conn.execute(text(
-                f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {ddl}"))
+            if (table, name) not in have:
+                conn.execute(text(
+                    f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {ddl}"))
 
 
 def _auto_migrate():
