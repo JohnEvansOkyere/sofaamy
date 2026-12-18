@@ -66,7 +66,8 @@
 .ai-reply{display:flex;gap:10px;align-items:flex-end;padding:12px 18px;border-top:1px solid var(--line-soft);flex-shrink:0;}
 
 /* what the chat is waiting on: one coloured line */
-.ai-state{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink-3);}
+.ai-state{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink-3);max-width:100%;min-width:0;}
+.ai-state > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ai-state::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex-shrink:0;}
 .ai-state.red{color:var(--red);}
 .ai-state.orange{color:var(--orange);}
@@ -91,6 +92,7 @@
 .ai-need-who .t-muted{font-size:12px;}
 .ai-need-why{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;}
 .ai-need-why .ai-row-text{margin:0;max-width:100%;}
+.ai-need-why .ai-state > span{white-space:normal;}
 .ai-need-act{display:flex;gap:8px;}
 
 @media (max-width:900px){

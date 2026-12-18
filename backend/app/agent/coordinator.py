@@ -739,7 +739,8 @@ def _auto_send(db, draft, public_url: str):
     approve(db, draft.id, AGENT, None, public_url)
     follow_up = payload.get("follow_up") or []
     if follow_up and draft.kind != "handoff":  # sent, but something is left for a rep
-        _escalate(conv, "; ".join(follow_up)[:500], pause=False)
+        # the headline reason only; the full list stays on the draft's issues
+        _escalate(conv, follow_up[0], pause=False)
         db.commit()
 
 

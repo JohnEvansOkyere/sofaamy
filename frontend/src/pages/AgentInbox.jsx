@@ -63,7 +63,7 @@ function Insights({ stats }) {
 
 // one plain line saying what the chat is waiting on (red = act, orange = chase)
 const State = ({ state }) => state
-  ? <span className={`ai-state ${state.tone}`}>{state.label}</span> : null
+  ? <span className={`ai-state ${state.tone}`} title={state.label}><span>{state.label}</span></span> : null
 
 function NeedsYou({ rows, busy, onOpen, onDone }) {
   const items = rows.filter(r => r.needs_you)
