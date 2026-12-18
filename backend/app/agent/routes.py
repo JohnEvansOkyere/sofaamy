@@ -211,6 +211,41 @@ def by_project(project_id: int, db: Session = Depends(get_db)):
     return {"conversation_id": conv.id if conv else None}
 
 
+FOLLOW_UP_AFTER_DAYS = 2  # quiet this long while we wait on the customer: chase them
+
+
+def _state(conv, project) -> dict:
+    """One plain line for the inbox: what this chat is waiting on.
+    tone red = a person must act, orange = follow the customer up."""
+    if conv.status == "blocked":
+        return {"tone": "gray", "label": "Blocked"}
+    reason = coordinator.needs_you(conv)
+    if reason:
+        return {"tone": "red", "label": reason}
+    if conv.processing_started_at is not None:
+        return {"tone": "purple", "label": "Agent is replying"}
+    if conv.agent_paused:
+        return {"tone": "purple", "label": f"{conv.paused_by or 'Team'} is handling this chat"}
+    last = conv.messages[-1] if conv.messages else None
+    quiet = (datetime.utcnow() - last.created_at).days if last else 0
+    chase = quiet >= FOLLOW_UP_AFTER_DAYS
+    from .. import main as bms  # the project's current quote per item, not superseded ones
+    quotes = [q.status for q in bms._current_quote_workspace_quotes(project)] if project else []
+    if quotes and all(s in ("Accepted", "Approved") for s in quotes):
+        return {"tone": "green", "label": "Quote approved"}
+    if "Declined" in quotes:
+        return {"tone": "gray", "label": "Quote declined"}
+    if "Sent" in quotes:
+        return ({"tone": "orange", "label": f"Follow up: quote not approved after {quiet} days"} if chase
+                else {"tone": "blue", "label": "Waiting for customer to approve the quote"})
+    if conv.status == "handoff":
+        return {"tone": "orange", "label": "Handed to the team"}
+    if last and last.direction == "out" and (last.text or "").rstrip().endswith("?"):
+        return ({"tone": "orange", "label": f"Follow up: no answer for {quiet} days"} if chase
+                else {"tone": "blue", "label": "Waiting for the customer's answer"})
+    return {"tone": "gray", "label": "Nothing to do"}
+
+
 @router.get("/api/agent/inbox")
 def inbox(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     for conv_id in coordinator.stranded(db):  # a run was killed: start it again
@@ -231,6 +266,7 @@ def inbox(request: Request, background: BackgroundTasks, db: Session = Depends(g
             "paused": bool(conv.agent_paused), "paused_by": conv.paused_by,
             "processing": conv.processing_started_at is not None,
             "error": conv.last_error, "project_id": conv.project_id,
+            "state": _state(conv, db.get(models.Project, conv.project_id) if conv.project_id else None),
         })
     return rows
 
@@ -251,6 +287,7 @@ def conversation(conv_id: int, db: Session = Depends(get_db)):
         "window_open": coordinator.window_open(conv),
         "project_id": conv.project_id, "lead_id": conv.lead_id,
         "project_number": project.project_number if project else None,
+        "state": _state(conv, project),
         "timeline": _timeline(conv),
         "messages": [{"id": m.id, "direction": m.direction, "kind": m.kind, "text": m.text,
                       "has_media": bool(m.media_b64), "mime": m.media_mime,

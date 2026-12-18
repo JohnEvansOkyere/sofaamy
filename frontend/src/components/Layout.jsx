@@ -28,8 +28,8 @@ const TITLES = {
 // Width follows the kind of page: summaries read in a centred 1080px column
 // (the default), registers/tables get 1280px so columns don't truncate,
 // boards use the full window, settings is a narrow form.
-const BOARD = ['/production', '/projects']
-const TABLE = ['/quotations', '/leads', '/customers', '/whatsapp', '/surveys', '/technical-workflow',
+const BOARD = ['/production', '/projects', '/whatsapp']
+const TABLE = ['/quotations', '/leads', '/customers', '/surveys', '/technical-workflow',
   '/accounts', '/drawings', '/inventory', '/dispatch', '/quality', '/production']
 const NARROW = ['/settings']
 

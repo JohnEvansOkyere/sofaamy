@@ -579,6 +579,25 @@ class QuoteAgentTest(unittest.TestCase):
         self.assertEqual(fakes.brief["quote_already_sent"], ["Trialco Sliding Window 1500×1250 mm × 2"])
         self.assertEqual(sum("/share/quote/" in m.text for m in conv.messages), 1)
 
+    def test_inbox_state_says_what_a_quoted_chat_is_waiting_on(self):
+        from app.agent import routes
+        conv = self.inbound("2 sliding windows 1500x1250")
+        with Fakes(triage(), [spec([item()])], [passed(1)]):
+            conv = self.send(conv)
+        self.inbound("No\nThank you")  # bare thanks: no reply, status was overwritten before
+        conv = self.db.get(models.WaConversation, conv.id)
+        coordinator.hand_back(self.db, conv.id)
+        project = self.db.get(models.Project, conv.project_id)
+        self.assertEqual(routes._state(conv, project)["label"], "Waiting for customer to approve the quote")
+        for m in conv.messages:
+            m.created_at -= timedelta(days=3)
+        self.db.commit()
+        self.assertEqual(routes._state(conv, project),
+                         {"tone": "orange", "label": "Follow up: quote not approved after 3 days"})
+        main._process_quote_workspace_status(self.db, project, "Accepted", "Kofi Rep")
+        self.db.expire_all()
+        self.assertEqual(routes._state(conv, project)["label"], "Quote approved")
+
     def test_checking_message_is_not_repeated(self):
         conv = self.inbound("sliding window 1500x1250")
         held = lambda: Fakes(triage(), [spec([item(qty=1)])] * 2, [missed(1, "a fixed window")] * 2)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { PageHead, Badge, Stat, Stats as KpiStrip } from '../components/ui.jsx'
+import { Badge, Stat } from '../components/ui.jsx'
 import { IconWhatsApp, IconPlus } from '../components/icons.jsx'
 import {
   getAgentStatus, getAgentStats, listAgentInbox, getAgentConversation, agentMediaUrl, runAgent,
@@ -17,19 +17,6 @@ const KIND = {
   handoff: ['orange', 'Handoff'],
   reply: ['gray', 'Reply'],
 }
-const CONV = {
-  open: ['gray', 'New'], awaiting_rep: ['gold', 'To review'], awaiting_customer: ['blue', 'Waiting'],
-  quoted: ['green', 'Quoted'], handoff: ['orange', 'Handoff'], closed: ['gray', 'Closed'],
-  blocked: ['gray', 'Blocked'],
-}
-const FILTERS = [
-  ['needs', 'Needs you', r => !!r.needs_you],
-  ['all', 'All', () => true],
-  ['review', 'To review', r => !!r.pending_kind],
-  ['check', 'Check', r => r.needs_attention],
-  ['handoff', 'Handoff', r => r.status === 'handoff'],
-  ['quoted', 'Quoted', r => r.status === 'quoted'],
-]
 const EVENT_TONE = { draft: 'purple', sent: 'green', quote: 'green', rejected: 'red', send_failed: 'red', superseded: 'gray' }
 const clock = (iso) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 const ghs = (n) => `GHS ${Number(n || 0).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -55,9 +42,8 @@ function Thread({ conv }) {
   </div>
 }
 
-function Stats({ stats }) {
+function Insights({ stats }) {
   if (!stats) return null
-  // the four a rep acts on first; the rest fold behind "More"
   const tiles = [
     ['Needs you', stats.needs_you, stats.needs_you ? 'red' : undefined],
     ['To review', stats.to_review, stats.to_review ? 'orange' : undefined],
@@ -70,9 +56,34 @@ function Stats({ stats }) {
     ['Handled by agent', stats.handled_by_agent_pct == null ? '—' : `${stats.handled_by_agent_pct}%`],
     ['AI cost today', `$${Number(stats.ai_cost_usd || 0).toFixed(2)}`],
   ]
-  return <KpiStrip>
+  return <div className="stats">
     {tiles.map(([label, value, tone]) => <Stat key={label} label={label} value={value} tone={tone} />)}
-  </KpiStrip>
+  </div>
+}
+
+// one plain line saying what the chat is waiting on (red = act, orange = chase)
+const State = ({ state }) => state
+  ? <span className={`ai-state ${state.tone}`}>{state.label}</span> : null
+
+function NeedsYou({ rows, busy, onOpen, onDone }) {
+  const items = rows.filter(r => r.needs_you)
+  if (!items.length) return <div className="card ai-empty muted center">Nothing needs you</div>
+  return <div className="card ai-needs">
+    {items.map(r => <div key={r.id} className="ai-need">
+      <div className="ai-need-who">
+        <b>{r.name || `+${r.wa_id}`}</b>
+        <span className="t-muted">{timeAgo(r.updated_at)}</span>
+      </div>
+      <div className="ai-need-why">
+        <State state={r.state} />
+        <div className="ai-row-text">{r.last_text}</div>
+      </div>
+      <div className="ai-need-act">
+        <button className="btn btn-primary btn-sm" onClick={() => onOpen(r.id)}>Open chat</button>
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onDone(r.id)}>Done</button>
+      </div>
+    </div>)}
+  </div>
 }
 
 function Activity({ conv }) {
@@ -213,11 +224,11 @@ export default function AgentInbox() {
   const [error, setError] = useState('')
   const [testing, setTesting] = useState(false)
   const [stats, setStats] = useState(null)
-  const [filter, setFilter] = useState('needs')
+  const [page, setPage] = useState('chats')
   const [alerts, setAlerts] = useState(() => 'Notification' in window ? Notification.permission : 'denied')
   const [view, setView] = useState('chat')
   const [params] = useSearchParams()
-  useEffect(() => { const c = Number(params.get('c')); if (c) setSelected(c) }, [params])
+  useEffect(() => { const c = Number(params.get('c')); if (c) { setSelected(c); setPage('chats') } }, [params])
 
   const refresh = useCallback(async () => {
     const list = await listAgentInbox()
@@ -230,93 +241,100 @@ export default function AgentInbox() {
   useEffect(() => { refresh().catch(() => {}) }, [refresh])
 
   const pending = conv?.drafts.filter(d => d.status === 'pending' || d.status === 'send_failed').at(-1)
+  const needCount = rows.filter(r => r.needs_you).length
   const doAct = async (fn) => {
     if (!reviewer.trim()) { setError('Enter your name (top right)'); return }
     setBusy(true); setError('')
     try { await fn(); await refresh() } catch (e) { setError(errText(e)) } finally { setBusy(false) }
   }
+  const open = (id) => { setSelected(id); setView('chat'); setPage('chats') }
+  // menu items close the "•••" menu before acting
+  const menu = (fn) => (e) => { e.currentTarget.closest('details').open = false; fn() }
+  const PAGES = [['chats', 'Chats'], ['needs', 'Needs you'], ['insights', 'Insights']]
 
   return <div className="agent-inbox">
-    <PageHead title="WhatsApp Quotes">
-      {status && <Badge tone={status.whatsapp_live ? 'green' : 'gray'}>{status.whatsapp_live ? 'Live' : 'Simulation'}</Badge>}
-      <input className="ai-reviewer" placeholder="Your name" value={reviewer} onChange={e => setReviewer(e.target.value)} />
-      {alerts === 'default' && <button className="btn btn-ghost"
-        onClick={() => Notification.requestPermission().then(setAlerts)}>Enable alerts</button>}
-      <button className="btn btn-ghost" onClick={() => setTesting(true)}><IconPlus style={{ width: 14, height: 14 }} /> Test message</button>
-    </PageHead>
+    <div className="ai-top">
+      <h1>WhatsApp</h1>
+      <div className="ai-pages">
+        {PAGES.map(([k, l]) => <button key={k} className={page === k ? 'on' : ''} onClick={() => setPage(k)}>
+          {l}{k === 'needs' && needCount > 0 && <span className="ai-count">{needCount}</span>}</button>)}
+      </div>
+      <div className="ai-top-tools">
+        {status && <Badge tone={status.whatsapp_live ? 'green' : 'gray'}>{status.whatsapp_live ? 'Live' : 'Simulation'}</Badge>}
+        <input className="ai-reviewer" placeholder="Your name" value={reviewer} onChange={e => setReviewer(e.target.value)} />
+        {alerts === 'default' && <button className="btn btn-ghost btn-sm"
+          onClick={() => Notification.requestPermission().then(setAlerts)}>Enable alerts</button>}
+        <button className="btn btn-ghost btn-sm" onClick={() => setTesting(true)}><IconPlus style={{ width: 14, height: 14 }} /> Test message</button>
+      </div>
+    </div>
 
-    <Stats stats={stats} />
+    {error && page !== 'chats' && <div className="ai-error">{error}</div>}
+    {page === 'insights' && <Insights stats={stats} />}
+    {page === 'needs' && <NeedsYou rows={rows} busy={busy} onOpen={open}
+      onDone={(id) => doAct(() => handBackConversation(id))} />}
 
-    <div className="ai-layout">
+    {page === 'chats' && <div className="ai-layout">
       <div className="card ai-list">
-        <div className="ai-filters">
-          {FILTERS.map(([key, label, test]) => <button key={key} className={`ai-filter ${filter === key ? 'on' : ''}`}
-            onClick={() => setFilter(key)}>{label} <b>{rows.filter(test).length}</b></button>)}
-        </div>
-        {rows.filter(FILTERS.find(f => f[0] === filter)[2])
-          .sort((a, b) => !!b.needs_you - !!a.needs_you).map(r => {
-          const [tone, label] = CONV[r.status] || CONV.open
-          return <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => setSelected(r.id)}>
+        {[...rows].sort((a, b) => !!b.needs_you - !!a.needs_you).map(r =>
+          <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => open(r.id)}>
             <div className="ai-row-top">
               <b>{r.name || `+${r.wa_id}`}</b>
               <span className="t-muted">{timeAgo(r.updated_at)}</span>
             </div>
             <div className="ai-row-text">{r.last_text}</div>
-            {r.needs_you && <div className="ai-row-reason">{r.needs_you}</div>}
-            <div className="ai-row-badges">
-              {r.processing ? <Badge tone="purple">Working</Badge> : <Badge tone={tone}>{label}</Badge>}
-              {r.pending_kind && !(r.pending_kind === 'handoff' && r.status === 'handoff') && <Badge tone={KIND[r.pending_kind]?.[0]}>{KIND[r.pending_kind]?.[1]}</Badge>}
-              {r.needs_you ? <Badge tone="red">Needs you</Badge> : r.needs_attention && <Badge tone="red">Check</Badge>}
-              {r.paused && <Badge tone="purple">{r.paused_by || 'Team'}</Badge>}
-            </div>
-          </button>
-        })}
+            <State state={r.state} />
+          </button>)}
         {!rows.length && <div className="muted center ai-empty">No conversations</div>}
       </div>
 
-      <div className="ai-main">
-        {!conv && <div className="card ai-empty muted center">Select a conversation</div>}
+      <div className="card ai-main">
+        {!conv && <div className="ai-empty muted center">Select a conversation</div>}
         {conv && <>
-          <div className="card ai-conv-head">
-            <b>{conv.name || `+${conv.wa_id}`}</b>
-            <span className="t-muted">+{conv.wa_id}</span>
-            <div className="ai-tabs">
-              {[['chat', 'Chat'], ['activity', 'Activity']].map(([k, l]) =>
-                <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}
+          <div className="ai-conv-head">
+            <div className="ai-conv-who">
+              <b>{conv.name || `+${conv.wa_id}`}</b>
+              <span className="t-muted">+{conv.wa_id}</span>
             </div>
-            {conv.project_id && <Link className="btn btn-ghost btn-sm" to={`/projects/${conv.project_id}`}>{conv.project_number || 'Project'}</Link>}
-            <button className="btn btn-ghost btn-sm" disabled={busy || conv.processing}
-              onClick={() => doAct(() => runAgent(conv.id))}>{conv.processing ? 'Working…' : 'Run agent'}</button>
-            {!conv.paused && <button className="btn btn-ghost btn-sm" disabled={busy}
-              onClick={() => doAct(() => takeOverConversation(conv.id, reviewer))}>Take over</button>}
-            {(conv.paused || conv.needs_you) && conv.status !== 'blocked' && <button className="btn btn-primary btn-sm" disabled={busy}
-              onClick={() => doAct(() => handBackConversation(conv.id))}>Hand back to agent</button>}
-            <button className="btn btn-ghost btn-sm" disabled={busy}
-              onClick={() => doAct(() => blockConversation(conv.id, conv.status !== 'blocked'))}>{conv.status === 'blocked' ? 'Unblock' : 'Block'}</button>
+            <State state={conv.state} />
+            <div className="ai-conv-tools">
+              {conv.project_id && <Link className="btn btn-ghost btn-sm" to={`/projects/${conv.project_id}`}>{conv.project_number || 'Project'}</Link>}
+              {conv.status !== 'blocked' && ((conv.paused || conv.needs_you)
+                ? <button className="btn btn-primary btn-sm" disabled={busy}
+                  onClick={() => doAct(() => handBackConversation(conv.id))}>Hand back to agent</button>
+                : <button className="btn btn-ghost btn-sm" disabled={busy}
+                  onClick={() => doAct(() => takeOverConversation(conv.id, reviewer))}>Take over</button>)}
+              <details className="ai-more">
+                <summary className="btn btn-ghost btn-sm" aria-label="More actions">•••</summary>
+                <div className="ai-menu">
+                  <button onClick={menu(() => setView(view === 'chat' ? 'activity' : 'chat'))}>
+                    {view === 'chat' ? 'Agent activity' : 'Back to chat'}</button>
+                  <button disabled={busy || conv.processing}
+                    onClick={menu(() => doAct(() => runAgent(conv.id)))}>{conv.processing ? 'Agent working…' : 'Run agent again'}</button>
+                  <button disabled={busy}
+                    onClick={menu(() => doAct(() => blockConversation(conv.id, conv.status !== 'blocked')))}>
+                    {conv.status === 'blocked' ? 'Unblock' : 'Block number'}</button>
+                </div>
+              </details>
+            </div>
           </div>
-          {(conv.needs_you || conv.paused) && <div className="card ai-escalation">
-            {conv.needs_you && <><Badge tone="red">Needs you</Badge><span>{conv.needs_you}</span>
-              {conv.escalated_at && <span className="t-muted">{timeAgo(conv.escalated_at)}</span>}</>}
-            {conv.paused && <Badge tone="purple">Agent paused · {conv.paused_by || 'Team'}</Badge>}
-          </div>}
           {conv.error && <div className="ai-error">{conv.error}</div>}
           {view === 'chat' ? <Thread conv={conv} /> : <Activity conv={conv} />}
           {pending && <DraftCard draft={pending} reviewer={reviewer} onDone={refresh} busy={busy} setBusy={setBusy} />}
-          {conv.window_open ? <div className="card ai-reply">
+          {error && <div className="ai-error">{error}</div>}
+          {conv.window_open ? <div className="ai-reply">
             <textarea rows={2} placeholder="Reply yourself" value={reply} onChange={e => setReply(e.target.value)} disabled={busy} />
-            <button className="btn btn-ghost" disabled={busy || !reply.trim()}
+            <button className="btn btn-primary" disabled={busy || !reply.trim()}
               onClick={() => doAct(async () => { await sendAgentReply(conv.id, reviewer, reply); setReply('') })}>Send</button>
-          </div> : <div className="card ai-reply">
+          </div> : <div className="ai-reply">
             <Badge tone="gray">24-hour window closed</Badge>
             <button className="btn btn-primary" disabled={busy}
               onClick={() => doAct(() => sendAgentFollowup(conv.id, reviewer))}>Send follow-up</button>
           </div>}
-          {error && <div className="ai-error">{error}</div>}
         </>}
       </div>
-    </div>
+    </div>}
 
     {testing && <TestMessage onClose={() => setTesting(false)}
-      onSent={(id) => { setTesting(false); setSelected(id) }} />}
+      onSent={(id) => { setTesting(false); open(id) }} />}
   </div>
 }
