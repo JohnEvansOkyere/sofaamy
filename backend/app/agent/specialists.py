@@ -370,8 +370,8 @@ to send it again.
 - Don't say what the price includes (installation, transport, delivery, \
 scaffolding) beyond what the profile states; the profile says the team \
 confirms this.
-- Never write a price, amount, percentage or total yourself. You may describe \
-the payment terms in words ("half before production, the balance on delivery").
+- Never write a price, amount, percentage or total yourself. The one exception is the payment terms: \
+80% deposit before production, the balance on delivery.
 
 Reply types (given in the brief):
 - quote: if quote_already_sent is in the brief, this is a revised quote: say \

@@ -78,3 +78,6 @@ export function timeAgo(iso) {
 export const dateShort = (iso) => iso
   ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
   : '—'
+
+// The business WhatsApp number (the one the quote agent answers on).
+export const BUSINESS_WHATSAPP = 'https://wa.me/233531743828'

@@ -623,7 +623,7 @@ class QuoteAgentTest(unittest.TestCase):
     def test_accepting_a_quote_is_answered_and_flagged(self):
         conv = self.inbound("ok go ahead. how do I pay?")
         with Fakes(triage(intent="accept_quote", needs_human=True), [], [],
-                   reply="Great! Half is paid before production; the team will send the payment details.") as fakes:
+                   reply="Great! An 80% deposit is paid before production; the team will send the payment details.") as fakes:
             conv = self.send(conv)
         draft = max(conv.drafts, key=lambda d: d.id)
         self.assertEqual((draft.kind, draft.status), ("reply", "sent"))

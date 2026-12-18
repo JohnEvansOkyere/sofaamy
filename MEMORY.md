@@ -792,3 +792,8 @@ KPI tiles are separate cards (min-height 120px, 16px gaps, `auto-fit minmax(200p
 - Customer-facing name is **Fabra**, not Sofaamy (agent prompts, company profile, fixed wording). A guard rejects any reply containing "Sofaamy", because older chats still have the name in their history. This overrides CLAUDE.md's "anything shown to Sofaamy must be Sofaamy-branded" for the WhatsApp agent.
 **Why:** Evans tested it: the quotation's location showed "—", the agent asked Kobby to approve a quote already approved, and the demo is being given to Sofaamy's competitors to try.
 **What was rejected:** Having the AI write the approval confirmation (fixed wording is instant and can't go wrong). Insisting on a location before any price (loses customers who won't say).
+
+## 2026-12-18 (later), Deposit is 80% everywhere; approval page shows the real VAT
+**What was decided:** The WhatsApp agent now says 80% deposit before production and the balance on delivery, matching the quotation, the approval page and the system default. Quote links stay on sofaamy.vercel.app for now; https://fabra-demo.vercel.app also opens the app and can be used by changing `PUBLIC_APP_URL`. The approval page states the VAT and GETFund/NHIS amounts included, and its WhatsApp button opens +233 53 174 3828.
+**Why:** `frame-sources/FRAME-PROJECT-PROCESS.md` records Sofaamy's team saying 70-80% upfront and that the older 50% rule is not what they do. CLAUDE.md, the domain guide and the project outline still say 50%.
+**What was rejected:** Moving the system to 50%. A blanket "VAT inclusive" (frame prices include VAT, frameless item prices do not).

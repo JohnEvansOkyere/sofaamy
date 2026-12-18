@@ -26,10 +26,10 @@ never state — it tells the customer the team will confirm and flags the rep.
    that measurement, because real openings are rarely exactly the sizes sent.
 3. The customer approves the quotation (the link we send lets them view and
    approve it online).
-4. 50% deposit before production starts.
+4. 80% deposit before production starts.
 5. Factory: cutting, processing, assembly, glazing, quality check.
 6. Delivery and installation by our team.
-7. The remaining 50% is paid on delivery.
+7. The remaining 20% is paid on delivery.
 
 ## Product knowledge (general advice a rep may give)
 - Sliding windows/doors save space and suit most homes; they do not open fully

@@ -5,6 +5,7 @@ import DesignCanvas from '../components/configurator/DesignCanvas.jsx'
 import CurtainWallCanvas from '../components/configurator/CurtainWallCanvas.jsx'
 import { getSharedDesign } from '../lib/api.js'
 import { GHS } from '../lib/pricing.js'
+import { BUSINESS_WHATSAPP } from '../lib/whatsapp.js'
 import { CATEGORIES, FL_GLASS, FRAMES } from '../lib/products.js'
 import '../styles/share.css'
 
@@ -142,9 +143,9 @@ export default function ShareViewer() {
         <div>
           <div className="lbl">Your investment{data.qty > 1 ? ` — ${data.qty} units` : ''}</div>
           <div className="amt">{GHS(data.grand_total)}</div>
-          <div className="terms">Deposit and balance follow the agreed quotation terms · prices in Ghana Cedi, VAT exclusive</div>
+          <div className="terms">Deposit and balance follow the agreed quotation terms · prices in Ghana Cedi, VAT {d.category === 'frame' ? 'included' : 'exclusive'}</div>
         </div>
-        <a className="share-cta" href="https://wa.me/233000000000" target="_blank" rel="noreferrer">
+        <a className="share-cta" href={BUSINESS_WHATSAPP} target="_blank" rel="noreferrer">
           Chat with us on WhatsApp
         </a>
       </div>

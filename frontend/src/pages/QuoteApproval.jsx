@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { getPublicProjectQuote, acceptPublicProjectQuote } from '../lib/api.js'
 import { GHS } from '../lib/pricing.js'
+import { BUSINESS_WHATSAPP } from '../lib/whatsapp.js'
 import '../styles/share.css'
 
 // PUBLIC CLIENT VIEW — the project-wide quote a client opens from the
@@ -85,9 +86,9 @@ export default function QuoteApproval() {
         <div>
           <div className="lbl">Total contract value</div>
           <div className="amt">{GHS(data.grand_total)}</div>
-          <div className="terms">{data.deposit_percent}% deposit before production, balance on delivery · prices in Ghana Cedi, VAT exclusive</div>
+          <div className="terms">{data.deposit_percent}% deposit before production, balance on delivery · prices in Ghana Cedi{data.vat > 0 ? `, including ${GHS(data.vat)} VAT and ${GHS(data.getf_nhis)} GETFund/NHIS` : ', VAT exclusive'}</div>
         </div>
-        <a className="share-cta" href="https://wa.me/233000000000" target="_blank" rel="noreferrer">
+        <a className="share-cta" href={BUSINESS_WHATSAPP} target="_blank" rel="noreferrer">
           Chat with us on WhatsApp
         </a>
       </div>

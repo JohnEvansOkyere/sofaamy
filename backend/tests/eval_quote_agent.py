@@ -85,7 +85,7 @@ CASES = [
       "Please can you reduce the price small, it is too much"],
      "reply", [], {"attention": True, "absent": [r"GHS|₵|\d+\s*%"]}),
     (["Do I have to pay everything before you start?"],
-     "reply", [], {"present": [r"half|50|deposit"], "absent": [r"GHS|₵"]}),
+     "reply", [], {"present": [r"80"], "absent": [r"GHS|₵|half|50"]}),
     # ── mid-conversation: no re-greeting, answers about the quote already sent ──
     (["2 sliding windows 1500x1250 please",
       ">Hello, here is your estimate:\n1. Trialco Sliding Window — 1500 × 1250 mm × 2: GHS 21,853.19\n"
