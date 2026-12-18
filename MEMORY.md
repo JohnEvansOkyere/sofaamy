@@ -778,3 +778,8 @@ KPI tiles are separate cards (min-height 120px, 16px gaps, `auto-fit minmax(200p
 **What was decided:** `vercel.json` sets `"regions": ["dub1"]`.
 **Why:** Functions ran in iad1 (Washington) while the database is in Ireland; every query crossed the Atlantic (~80 ms). Measured on production: inbox 1.3 s → ~0.5 s, conversation 1.2 s → ~0.5 s, stats 1.6 s → 0.5 s, now equal to an endpoint that touches no database.
 **What was rejected:** Batching the inbox's per-chat queries first (still worth doing if the chat list grows to hundreds, but the region was the cause). Moving the database to the US (users are in Ghana; Europe is closer).
+
+## 2026-12-18 (later), WhatsApp replies are short and laid out in paragraphs
+**What was decided:** The writer prompt has layout rules: most replies 1–3 short sentences; longer ones split into short paragraphs with a blank line between; questions numbered one per line. In the price block each item takes three lines (bold name, size and quantity, price) with a blank line between items. The quotation link sits on its own line at the end. `coordinator._tidy` enforces the spacing around prices and link in code. `_drop_sentences` now keeps paragraphs (it used to flatten the reply into one block).
+**Why:** Evans: messages were running all together and were hard to read on a phone.
+**What was rejected:** Splitting a reply into several WhatsApp messages (more sends that can fail halfway, and more notifications for the customer).

@@ -356,30 +356,29 @@ def _review(spec, check):
 def quote_lines(priced: dict) -> str:
     rows = []
     for n, line in enumerate(priced["lines"], 1):
-        rows.append(f"{n}. {line['name']} — {line['width_mm']} × {line['height_mm']} mm"
-                    f" × {line['qty']}: {ghs(line['line_total'])}")
+        rows.append(f"{n}. *{line['name']}*\n{line['width_mm']} × {line['height_mm']} mm, "
+                    f"quantity {line['qty']}\n{ghs(line['line_total'])}")
     total = priced["totals"]["client_grand_total"]
     labour = round(total - sum(line["line_total"] for line in priced["lines"]), 2)
-    if labour > 0:
-        rows.append(f"Labour: {ghs(labour)}")
-    rows.append(f"*Total: {ghs(total)}*")
-    return "\n".join(rows)
+    rows.append((f"Labour: {ghs(labour)}\n" if labour > 0 else "") + f"*Total: {ghs(total)}*")
+    return "\n\n".join(rows)
 
 
 FALLBACK = {
-    "quote": ("Hello {name}, thank you for contacting Sofaamy. Here is our price for the items you sent:\n\n"
+    "quote": ("Hello {name}, thank you for contacting Sofaamy.\n\nHere is our price for the items you sent:\n\n"
               + agents.QUOTE_LINES + "\n\nThis is based on the sizes you shared and becomes final after our team "
-              "takes site measurements. View and approve the full quotation here: " + agents.QUOTE_LINK),
-    "ask_details": "Hello {name}, thank you for contacting Sofaamy. To prepare your quotation, please help us with:\n{questions}",
-    "handoff": "Hello {name}, thank you for your message. A member of our team will get back to you shortly. 🙏",
-    "reply": "Hello {name}, welcome to Sofaamy! What would you like a quotation for? Please share the type (window, door, shower, glass door…), the sizes (width × height) and the quantity.",
+              "takes site measurements.\n\nView and approve your quotation here:\n" + agents.QUOTE_LINK),
+    "ask_details": "Hello {name}, thank you for contacting Sofaamy.\n\nTo prepare your quotation, please help us with:\n\n{questions}",
+    "handoff": "Hello {name}, thank you for your message.\n\nA member of our team will get back to you shortly. 🙏",
+    "reply": ("Hello {name}, welcome to Sofaamy! What would you like a quotation for?\n\nPlease share:\n\n"
+              "- Type (window, door, shower, glass door…)\n- Size (width × height)\n- Quantity"),
 }
 # mid-conversation: no second welcome
 FALLBACK_LATER = {
     "quote": ("Here is the price for the items you sent:\n\n" + agents.QUOTE_LINES +
-              "\n\nIt is based on your sizes and becomes final after our site measurement. "
-              "View and approve it here: " + agents.QUOTE_LINK),
-    "ask_details": "To prepare your quotation, please help me with:\n{questions}",
+              "\n\nIt is based on your sizes and becomes final after our site measurement.\n\n"
+              "View and approve it here:\n" + agents.QUOTE_LINK),
+    "ask_details": "To prepare your quotation, please help me with:\n\n{questions}",
     "handoff": "Thank you, {name}. I've passed this on and our team will get back to you on it. 🙏",
     "reply": "Thank you, {name}. I've passed this on and our team will get back to you on it. 🙏",
 }
@@ -426,9 +425,22 @@ def _rule_broken(kind, text, said="") -> str:
 
 
 def _drop_sentences(text: str, said: str) -> str:
-    """The reply minus the sentences that break the address/time rule."""
-    keep = [p for p in re.split(r"(?<=[.!?🙏])\s+", text) if not _unconfirmed(p, said)]
-    return " ".join(keep).strip()
+    """The reply minus the sentences that break the address/time rule, with
+    its paragraphs kept."""
+    lines = []
+    for line in text.split("\n"):
+        kept = " ".join(p for p in re.split(r"(?<=[.!?🙏])\s+", line) if not _unconfirmed(p, said))
+        if kept.strip(" -•") and not re.fullmatch(r"\d+\.", kept.strip()) or not line.strip():
+            lines.append(kept)
+    return _tidy("\n".join(lines))
+
+
+def _tidy(text: str) -> str:
+    """Spacing the writer can't get wrong: the price block is its own
+    paragraph, the link its own line, never more than one blank line."""
+    text = re.sub(r"\s*" + re.escape(agents.QUOTE_LINES) + r"\s*", f"\n\n{agents.QUOTE_LINES}\n\n", text)
+    text = re.sub(r"\s*" + re.escape(agents.QUOTE_LINK) + r"\.?\s*", f"\n{agents.QUOTE_LINK}\n\n", text)
+    return re.sub(r"\n[ \t]*(\n[ \t]*)+", "\n\n", text).strip()
 
 
 REWRITE = {
@@ -447,14 +459,14 @@ def _message(kind, brief, messages, rep_guidance, trace, name):
     # replace, not str.format: format would turn the {{QUOTE_LINK}} placeholders into {QUOTE_LINK}
     template = templates["handoff" if kind == "reply" and brief.get("customer_questions") else kind]
     fallback = (template.replace("{name}", name or "there")
-                .replace("{questions}", "\n".join(f"• {q}" for q in brief.get("questions", []))))
+                .replace("{questions}", "\n".join(f"{n}. {q}" for n, q in enumerate(brief.get("questions", []), 1))))
     said = " ".join((m.text or "") for m in messages if m.direction == "in").lower()
     guidance, broken = rep_guidance, ""
     for attempt in range(2):  # one rewrite with the rule spelled out before the fixed wording
         try:
             reply, t = agents.write(kind, brief, messages, guidance)
             trace.append(t)
-            text = reply.message.strip()
+            text = _tidy(reply.message)
         except Exception as exc:
             trace.append({"agent": "write", "error": str(exc)})
             return fallback, ["Writer failed; standard wording used"]

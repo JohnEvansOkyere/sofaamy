@@ -690,6 +690,21 @@ class QuoteAgentTest(unittest.TestCase):
         self.assertIn("passed your request to the team", draft.message)
         self.assertNotIn("5pm", draft.message)
 
+    def test_dropping_a_sentence_keeps_the_paragraphs(self):
+        text = "Hello Ama.\n\nThe team has your request. They will call by 5pm.\n\n1. Size?\n2. Call by 5pm?\n\nThank you."
+        self.assertEqual(coordinator._drop_sentences(text, ""),
+                         "Hello Ama.\n\nThe team has your request.\n\n1. Size?\n\nThank you.")
+
+    def test_price_block_and_link_are_set_apart(self):
+        text = f"Here is your price: {s.QUOTE_LINES} Final after measurement. View it here: {s.QUOTE_LINK}. Thanks"
+        self.assertEqual(coordinator._tidy(text),
+                         f"Here is your price:\n\n{s.QUOTE_LINES}\n\nFinal after measurement. View it here:\n"
+                         f"{s.QUOTE_LINK}\n\nThanks")
+        priced = catalog.price_items([{"product_id": "trialco-sliding-window", "width_mm": 1500,
+                                       "height_mm": 1250, "qty": 2}])
+        self.assertRegex(coordinator.quote_lines(priced),
+                         r"^1\. \*.+\*\n1500 × 1250 mm, quantity 2\nGHS [\d,.]+\n\n(Labour: .+\n)?\*Total: GHS .+\*$")
+
     def test_titles_stay_with_the_name(self):
         self.assertEqual(coordinator._display_name("Mr. Mensah"), "Mr. Mensah")
         self.assertEqual(coordinator._display_name("Ama Owusu"), "Ama")
