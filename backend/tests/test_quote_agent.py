@@ -42,15 +42,16 @@ def tearDownModule():
     TEST_DIR.cleanup()
 
 
-def trace(name):
-    return {"agent": name, "output": {}}
+def trace(name, result=None):
+    return {"agent": name, "output": result.model_dump() if result is not None else {}}
 
 
 def triage(intent="quote_request", needs_human=False, name="Ama", location="East Legon", questions=()):
-    return lambda messages, guidance="": (s.Triage(
+    result = s.Triage(
         intent=intent, customer_questions=list(questions), customer_name=name, site_location=location,
         needs_human=needs_human, human_reason="needs a person" if needs_human else "",
-        summary="wants a price"), trace("triage"))
+        summary="wants a price")
+    return lambda messages, guidance="": (result, trace("triage", result))
 
 
 def item(pid="trialco-sliding-window", w=1500, h=1250, qty=2, confidence=0.95):
@@ -84,11 +85,13 @@ class Fakes:
         def extract(messages, guidance=""):
             self.calls["extract"] += 1
             self.last_guidance = guidance
-            return extracts.pop(0), trace("extract")
+            result = extracts.pop(0)
+            return result, trace("extract", result)
 
         def verify(messages, spec_, guidance=""):
             self.calls["verify"] += 1
-            return verifies.pop(0), trace("verify")
+            result = verifies.pop(0)
+            return result, trace("verify", result)
 
         self.patches = [
             patch.object(s, "triage", tri), patch.object(s, "extract", extract),
@@ -163,6 +166,39 @@ class QuoteAgentTest(unittest.TestCase):
         self.assertEqual(self.db.get(models.AgentDraft, draft.id).status, "sent")
         with self.assertRaises(HTTPException):  # no double send
             coordinator.approve(self.db, draft.id, "Kofi Rep", None, "https://bms.example")
+
+    def test_activity_timeline_stats_and_project_link(self):
+        from app.agent import routes
+        before = routes.stats(self.db)
+        conv = self.inbound("sliding window 1500x1250")
+        with Fakes(triage(), [spec([item(qty=1)]), spec([item(qty=2)])], [passed(1), passed(1)]):
+            first = self.run_agents(conv)
+            self.inbound("make it 2")
+            second = self.run_agents(conv)
+        coordinator.reject(self.db, second.id, "Kofi Rep", "use grey frames")
+        with Fakes(triage(), [spec([item(qty=2)])], [passed(1)]):
+            third = coordinator.process_conversation(conv.id, "use grey frames", force=True)
+        result = coordinator.approve(self.db, third, "Kofi Rep", None, "https://bms.example")
+
+        view = routes.conversation(conv.id, self.db)
+        texts = [e["text"] for e in view["timeline"]]
+        self.assertIn("Replaced: the customer wrote again", texts)
+        self.assertIn("Rejected by Kofi Rep: use grey frames", texts)
+        self.assertTrue(any(t.startswith("Sent by Kofi Rep: ") for t in texts))
+        self.assertEqual(texts[-1], "Quote created in the BMS and marked Sent")
+        drafts = [e for e in view["timeline"] if e["type"] == "draft"]
+        self.assertEqual(len(drafts), 3)
+        self.assertEqual(drafts[0]["steps"][:3], ["Understood: wants a price",
+                                                  "Read: 1 × Trialco Sliding Window 1500×1250",
+                                                  "Checker agreed"])
+        self.assertEqual(drafts[2]["guidance"], "use grey frames")
+        self.assertEqual(view["project_number"], self.db.get(models.Project, result["project_id"]).project_number)
+        self.assertEqual(routes.by_project(result["project_id"], self.db), {"conversation_id": conv.id})
+
+        after = routes.stats(self.db)
+        self.assertEqual(after["quotes_sent"] - before["quotes_sent"], 1)
+        self.assertEqual(after["messages_in"] - before["messages_in"], 2)
+        self.assertGreater(after["quoted_value"], before["quoted_value"])
 
     def test_missing_details_asks_questions(self):
         conv = self.inbound("how much for a shower")

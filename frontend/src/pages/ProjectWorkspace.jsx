@@ -7,7 +7,7 @@ import {
   downloadDeliveryNote, downloadProjectMaterialBOQ,
   downloadProjectQuoteSummary, downloadProjectCuttingList, downloadQuotationPdf,
   drawingFileUrl, getProjectQuoteSummary, getProjectWorkflow, setQuoteWorkspaceStatus,
-  listDesigns, previewDesignPrice, saveDesign,
+  listDesigns, previewDesignPrice, saveDesign, getAgentConversationForProject,
 } from '../lib/api.js'
 import { useLiveRefresh } from '../lib/live.js'
 import { GHS0, quoteMessage, timeAgo } from '../lib/whatsapp.js'
@@ -110,6 +110,10 @@ export default function ProjectWorkspace() {
     .catch(() => {})
 
   useEffect(() => { refresh() }, [projectId])
+  const [waChat, setWaChat] = useState(null)
+  useEffect(() => {
+    getAgentConversationForProject(projectId).then(r => setWaChat(r.conversation_id)).catch(() => setWaChat(null))
+  }, [projectId])
   useEffect(() => { refreshDesigns() }, [projectId])
   useLiveRefresh(refresh)
 
@@ -376,6 +380,8 @@ export default function ProjectWorkspace() {
               <small>{quoteQuantity} unit{quoteQuantity === 1 ? '' : 's'}</small>
             </div>
           </div>
+          {waChat && <Link className="btn btn-ghost btn-sm" to={`/whatsapp?c=${waChat}`}
+            title="WhatsApp conversation"><IconWhatsApp/> Chat</Link>}
           <Badge tone="blue">{header.status_label}</Badge>
         </>}
       </header>

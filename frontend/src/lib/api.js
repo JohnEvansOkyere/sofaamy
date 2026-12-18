@@ -373,5 +373,7 @@ export const rejectAgentDraft = (draftId, reviewer, note, regenerate = false) =>
   post(`/api/agent/drafts/${draftId}/reject`, { reviewer, note, regenerate }).then(r => r.json())
 export const sendAgentReply = (id, reviewer, text) =>
   post(`/api/agent/conversations/${id}/reply`, { reviewer, text }).then(r => r.json())
+export const getAgentStats = () => getJSON('/api/agent/stats')
+export const getAgentConversationForProject = (projectId) => getJSON(`/api/agent/by-project/${projectId}`)
 export const simulateAgentMessage = (data) =>
   post('/api/agent/simulate', data).then(r => r.json())

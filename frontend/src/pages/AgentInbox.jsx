@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { PageHead, Badge } from '../components/ui.jsx'
 import { IconWhatsApp, IconPlus } from '../components/icons.jsx'
 import {
-  getAgentStatus, listAgentInbox, getAgentConversation, agentMediaUrl, runAgent,
+  getAgentStatus, getAgentStats, listAgentInbox, getAgentConversation, agentMediaUrl, runAgent,
   approveAgentDraft, rejectAgentDraft, sendAgentReply, simulateAgentMessage,
 } from '../lib/api.js'
 import { useLiveRefresh } from '../lib/live.js'
@@ -20,6 +20,15 @@ const CONV = {
   open: ['gray', 'New'], awaiting_rep: ['gold', 'To review'], awaiting_customer: ['blue', 'Waiting'],
   quoted: ['green', 'Quoted'], handoff: ['orange', 'Handoff'], closed: ['gray', 'Closed'],
 }
+const FILTERS = [
+  ['all', 'All', () => true],
+  ['review', 'To review', r => !!r.pending_kind],
+  ['check', 'Check', r => r.needs_attention],
+  ['handoff', 'Handoff', r => r.status === 'handoff'],
+  ['quoted', 'Quoted', r => r.status === 'quoted'],
+]
+const EVENT_TONE = { draft: 'purple', sent: 'green', quote: 'green', rejected: 'red', send_failed: 'red', superseded: 'gray' }
+const clock = (iso) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 const ghs = (n) => `GHS ${Number(n || 0).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const errText = (e) => String(e.message || e).replace(/^API \d+: /, '').replace(/^\{"detail":"(.*)"\}$/, '$1')
 
@@ -40,6 +49,44 @@ function Thread({ conv }) {
       {m.text && <div className="ai-text">{m.text}</div>}
       <div className="ai-meta">{m.sent_by ? `${m.sent_by} · ` : ''}{timeAgo(m.created_at)}</div>
     </div>)}
+  </div>
+}
+
+function Stats({ stats }) {
+  if (!stats) return null
+  const tiles = [
+    ['Messages today', stats.messages_in],
+    ['Replies sent', stats.replies_sent],
+    ['Quotes sent', stats.quotes_sent],
+    ['Quoted today', ghs(stats.quoted_value)],
+    ['To review', stats.to_review],
+    ['Open handoffs', stats.handoffs_open],
+    ['Median review', stats.median_review_minutes == null ? '—' : `${stats.median_review_minutes} min`],
+  ]
+  return <div className="ai-stats">
+    {tiles.map(([label, value]) => <div key={label} className="card ai-stat"><b>{value}</b><small>{label}</small></div>)}
+  </div>
+}
+
+function Activity({ conv }) {
+  return <div className="card ai-activity">
+    {conv.timeline.map((e, i) => e.type.startsWith('message')
+      ? <div key={i} className="ai-ev msg"><span className="ai-ev-time">{clock(e.at)}</span><span>{e.text}</span></div>
+      : <div key={i} className={`ai-ev ${e.type}`}>
+        <span className="ai-ev-time">{clock(e.at)}</span>
+        <div className="ai-ev-body">
+          <div className="ai-ev-head">
+            <Badge tone={EVENT_TONE[e.type] || 'gray'}>{e.type === 'draft' ? (KIND[e.kind]?.[1] || 'Draft') : e.type === 'send_failed' ? 'Failed' : e.type[0].toUpperCase() + e.type.slice(1)}</Badge>
+            <span>{e.text}</span>
+            {e.type === 'quote' && conv.project_number &&
+              <Link className="btn btn-ghost btn-sm" to={`/projects/${e.project_id}`}>{conv.project_number}</Link>}
+          </div>
+          {e.guidance && <div className="ai-ev-note">Rep note: {e.guidance}</div>}
+          {!!e.steps?.length && <ol className="ai-ev-steps">{e.steps.map((s, j) => <li key={j}>{s}</li>)}</ol>}
+          {!!e.flags?.length && <ul className="ai-issues">{e.flags.map((f, j) => <li key={j}>{f}</li>)}</ul>}
+          {!!e.tokens && <small className="t-muted">{e.tokens.toLocaleString()} tokens</small>}
+        </div>
+      </div>)}
   </div>
 }
 
@@ -158,10 +205,16 @@ export default function AgentInbox() {
   const [reply, setReply] = useState('')
   const [error, setError] = useState('')
   const [testing, setTesting] = useState(false)
+  const [stats, setStats] = useState(null)
+  const [filter, setFilter] = useState('all')
+  const [view, setView] = useState('chat')
+  const [params] = useSearchParams()
+  useEffect(() => { const c = Number(params.get('c')); if (c) setSelected(c) }, [params])
 
   const refresh = useCallback(async () => {
     const list = await listAgentInbox()
     setRows(list)
+    getAgentStats().then(setStats).catch(() => {})
     if (selected) setConv(await getAgentConversation(selected))
   }, [selected])
   useLiveRefresh(refresh, 4000)
@@ -182,9 +235,15 @@ export default function AgentInbox() {
       <button className="btn btn-ghost" onClick={() => setTesting(true)}><IconPlus style={{ width: 14, height: 14 }} /> Test message</button>
     </PageHead>
 
+    <Stats stats={stats} />
+
     <div className="ai-layout">
       <div className="card ai-list">
-        {rows.map(r => {
+        <div className="ai-filters">
+          {FILTERS.map(([key, label, test]) => <button key={key} className={`ai-filter ${filter === key ? 'on' : ''}`}
+            onClick={() => setFilter(key)}>{label} <b>{rows.filter(test).length}</b></button>)}
+        </div>
+        {rows.filter(FILTERS.find(f => f[0] === filter)[2]).map(r => {
           const [tone, label] = CONV[r.status] || CONV.open
           return <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => setSelected(r.id)}>
             <div className="ai-row-top">
@@ -194,7 +253,7 @@ export default function AgentInbox() {
             <div className="ai-row-text">{r.last_text}</div>
             <div className="ai-row-badges">
               {r.processing ? <Badge tone="purple">Working</Badge> : <Badge tone={tone}>{label}</Badge>}
-              {r.pending_kind && <Badge tone={KIND[r.pending_kind]?.[0]}>{KIND[r.pending_kind]?.[1]}</Badge>}
+              {r.pending_kind && !(r.pending_kind === 'handoff' && r.status === 'handoff') && <Badge tone={KIND[r.pending_kind]?.[0]}>{KIND[r.pending_kind]?.[1]}</Badge>}
               {r.needs_attention && <Badge tone="red">Check</Badge>}
             </div>
           </button>
@@ -208,12 +267,16 @@ export default function AgentInbox() {
           <div className="card ai-conv-head">
             <b>{conv.name || `+${conv.wa_id}`}</b>
             <span className="t-muted">+{conv.wa_id}</span>
-            {conv.project_id && <Link className="btn btn-ghost btn-sm" to={`/projects/${conv.project_id}`}>Project</Link>}
+            <div className="ai-tabs">
+              {[['chat', 'Chat'], ['activity', 'Activity']].map(([k, l]) =>
+                <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}
+            </div>
+            {conv.project_id && <Link className="btn btn-ghost btn-sm" to={`/projects/${conv.project_id}`}>{conv.project_number || 'Project'}</Link>}
             <button className="btn btn-ghost btn-sm" disabled={busy || conv.processing}
               onClick={() => doAct(() => runAgent(conv.id))}>{conv.processing ? 'Working…' : 'Run agent'}</button>
           </div>
           {conv.error && <div className="ai-error">{conv.error}</div>}
-          <Thread conv={conv} />
+          {view === 'chat' ? <Thread conv={conv} /> : <Activity conv={conv} />}
           {pending && <DraftCard draft={pending} reviewer={reviewer} onDone={refresh} busy={busy} setBusy={setBusy} />}
           <div className="card ai-reply">
             <textarea rows={2} placeholder="Reply yourself" value={reply} onChange={e => setReply(e.target.value)} disabled={busy} />

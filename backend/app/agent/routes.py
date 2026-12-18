@@ -2,15 +2,16 @@
 import base64
 import json
 import os
+from datetime import datetime, time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
-from . import coordinator, specialists, whatsapp
+from . import catalog, coordinator, specialists, whatsapp
 
 router = APIRouter()
 
@@ -77,6 +78,98 @@ def _draft_payload(d: models.AgentDraft) -> dict:
     }
 
 
+KIND_WORDS = {"quote": "a quote", "ask_details": "questions for the customer",
+              "handoff": "a handoff to the team", "reply": "a reply"}
+
+
+def _step(t: dict) -> str:
+    """One agent call from the trace, in plain words."""
+    out, agent = t.get("output") or {}, t.get("agent", "")
+    if t.get("error"):
+        return f"{agent.capitalize()} failed: {t['error'][:160]}"
+    if agent == "triage":
+        return f"Understood: {out.get('summary', '')}"
+    if agent == "extract":
+        items = out.get("items") or []
+        sized = [f"{i.get('qty') or '?'} × {catalog.product_name(i['product_id']) if i.get('product_id') else 'unclear item'} "
+                 f"{i.get('width_mm') or '?'}×{i.get('height_mm') or '?'}" for i in items]
+        return "Read: " + ("; ".join(sized) if sized else "no items yet")
+    if agent == "verify":
+        problems = [c["problem"] for c in out.get("checks", []) if c.get("verdict") != "correct" and c.get("problem")]
+        problems += out.get("missed_requests", [])
+        return "Checker agreed" if out.get("overall") == "pass" else "Checker disagreed: " + "; ".join(problems)[:240]
+    if agent == "write":
+        return "Wrote the message"
+    return agent
+
+
+def _timeline(conv) -> list[dict]:
+    """Everything the agent and the reps did in this conversation, oldest first."""
+    events = [{"at": m.created_at, "type": "message_in" if m.direction == "in" else "message_out",
+               "text": ("Customer: " if m.direction == "in" else f"Sent by {m.sent_by or 'team'}: ")
+               + (m.text or f"[{m.kind}]")[:140]} for m in conv.messages]
+    for d in conv.drafts:
+        payload = json.loads(d.payload_json or "{}")
+        trace = payload.get("trace", [])
+        events.append({
+            "at": d.created_at, "type": "draft", "draft_id": d.id, "kind": d.kind,
+            "text": f"Agent prepared {KIND_WORDS.get(d.kind, d.kind)}"
+                    + (f" · {ghs_total}" if (ghs_total := _total(payload)) else ""),
+            "steps": [_step(t) for t in trace],
+            "flags": payload.get("issues", []) if d.needs_attention else [],
+            "tokens": sum(t.get("input_tokens", 0) + t.get("output_tokens", 0) for t in trace),
+            "guidance": payload.get("rep_guidance", ""),
+        })
+        if d.reviewed_at and d.status != "sent":  # a sent draft shows as the outgoing message
+            verb = {"rejected": f"Rejected by {d.reviewed_by}",
+                    "superseded": "Replaced: the customer wrote again",
+                    "send_failed": f"Sending failed ({d.reviewed_by})"}.get(d.status, d.status)
+            note = f": {d.review_note}" if d.review_note and d.status != "superseded" else ""
+            events.append({"at": d.reviewed_at, "type": d.status, "draft_id": d.id, "text": verb + note})
+        if d.status == "sent" and d.project_id:
+            events.append({"at": d.reviewed_at, "type": "quote", "project_id": d.project_id,
+                           "text": "Quote created in the BMS and marked Sent"})
+    events.sort(key=lambda e: (e["at"], e["type"] == "quote"))
+    for e in events:
+        e["at"] = e["at"].isoformat()
+    return events
+
+
+def _total(payload: dict) -> str:
+    totals = (payload.get("priced") or {}).get("totals")
+    return f"GHS {totals['client_grand_total']:,.2f}" if totals else ""
+
+
+@router.get("/api/agent/stats")
+def stats(db: Session = Depends(get_db)):
+    """Today's numbers for the inbox header (server day, UTC = Ghana time)."""
+    start = datetime.combine(datetime.utcnow().date(), time.min)
+    D, M, C = models.AgentDraft, models.WaMessage, models.WaConversation
+    sent_quotes = db.scalars(select(D).where(D.kind == "quote", D.status == "sent", D.reviewed_at >= start)).all()
+    reviewed = db.scalars(select(D).where(D.status == "sent", D.reviewed_at >= start)).all()
+    waits = sorted((d.reviewed_at - d.created_at).total_seconds() / 60 for d in reviewed)
+    return {
+        "messages_in": db.scalar(select(func.count(M.id)).where(M.direction == "in", M.created_at >= start)),
+        "replies_sent": db.scalar(select(func.count(M.id)).where(M.direction == "out", M.created_at >= start)),
+        "quotes_sent": len(sent_quotes),
+        "quoted_value": round(sum(_quote_value(d) for d in sent_quotes), 2),
+        "to_review": db.scalar(select(func.count(D.id)).where(D.status.in_(("pending", "send_failed")))),
+        "handoffs_open": db.scalar(select(func.count(C.id)).where(C.status == "handoff")),
+        "median_review_minutes": round(waits[len(waits) // 2], 1) if waits else None,
+    }
+
+
+def _quote_value(d) -> float:
+    totals = (json.loads(d.payload_json or "{}").get("priced") or {}).get("totals") or {}
+    return totals.get("client_grand_total") or 0
+
+
+@router.get("/api/agent/by-project/{project_id}")
+def by_project(project_id: int, db: Session = Depends(get_db)):
+    conv = db.scalar(select(models.WaConversation).where(models.WaConversation.project_id == project_id))
+    return {"conversation_id": conv.id if conv else None}
+
+
 @router.get("/api/agent/inbox")
 def inbox(db: Session = Depends(get_db)):
     rows = []
@@ -101,11 +194,14 @@ def conversation(conv_id: int, db: Session = Depends(get_db)):
     conv = db.get(models.WaConversation, conv_id)
     if conv is None:
         raise HTTPException(404, "Conversation not found")
+    project = db.get(models.Project, conv.project_id) if conv.project_id else None
     return {
         "id": conv.id, "wa_id": conv.wa_id, "name": conv.profile_name,
         "status": conv.status, "error": conv.last_error,
         "processing": conv.processing_started_at is not None,
         "project_id": conv.project_id, "lead_id": conv.lead_id,
+        "project_number": project.project_number if project else None,
+        "timeline": _timeline(conv),
         "messages": [{"id": m.id, "direction": m.direction, "kind": m.kind, "text": m.text,
                       "has_media": bool(m.media_b64), "mime": m.media_mime,
                       "sent_by": m.sent_by, "created_at": m.created_at.isoformat()}

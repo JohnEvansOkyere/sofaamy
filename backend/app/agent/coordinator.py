@@ -130,7 +130,7 @@ def process_conversation(conv_id: int, rep_guidance: str = "", force: bool = Fal
 def _supersede_pending(db, conv):
     for d in conv.drafts:
         if d.status == "pending":
-            d.status = "superseded"
+            d.status, d.reviewed_at = "superseded", _now()
 
 
 def _spec_flow(messages, rep_guidance, trace):
@@ -386,6 +386,7 @@ def approve(db, draft_id: int, reviewer: str, message: str | None, public_url: s
         wa_id = _send(db, conv, text, reviewer)
     except whatsapp.SendError as exc:
         draft.status, draft.review_note = "send_failed", str(exc)
+        draft.reviewed_by, draft.reviewed_at = reviewer, _now()
         db.commit()
         raise HTTPException(502, str(exc))
     if project is not None:
