@@ -25,12 +25,10 @@ const TITLES = {
   '/settings':    'Settings',
 }
 
-// Width follows the kind of page: summaries read in a centred 1080px column
-// (the default), registers/tables get 1280px so columns don't truncate,
-// boards use the full window, settings is a narrow form.
-const BOARD = ['/production', '/projects', '/whatsapp']
-const TABLE = ['/quotations', '/leads', '/customers', '/surveys', '/technical-workflow',
-  '/accounts', '/drawings', '/inventory', '/dispatch', '/quality', '/production']
+// Every page reads in the same centred 1080px column as the dashboard; wide
+// tables and boards scroll sideways inside it. The WhatsApp chat is a
+// full-height work surface and keeps the window; settings is a narrow form.
+const BOARD = ['/whatsapp']
 const NARROW = ['/settings']
 
 // Focus pages hide the navigation entirely so the work surface owns the screen.
@@ -65,8 +63,7 @@ export default function Layout() {
   const section = '/' + (pathname.split('/')[1] || '')
   const width = isFocus ? ' content-wide'
     : BOARD.includes(pathname) ? ' content-board'
-    : NARROW.includes(section) ? ' content-narrow'
-    : TABLE.includes(section) ? ' content-table' : ''
+    : NARROW.includes(section) ? ' content-narrow' : ''
 
   return (
     <div className="shell">

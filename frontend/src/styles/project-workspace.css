@@ -18,7 +18,6 @@
 
 /* width follows the tab (see ProjectWorkspace) */
 .project-body.read { max-width:var(--w-default); margin:0 auto; }
-.project-body.table { max-width:var(--w-table); margin:0 auto; }
 .project-body.full { display:contents; }
 
 .project-command-grid {

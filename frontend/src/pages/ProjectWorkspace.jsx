@@ -386,9 +386,9 @@ export default function ProjectWorkspace() {
         </>}
       </header>
 
-      {/* width follows the tab: the design canvas keeps the window, pricing
-          tables get 1280px, the overview and documents read at 1080px */}
-      <div className={`project-body ${tab === 'design' ? 'full' : tab === 'pricing' ? 'table' : 'read'}`}>
+      {/* the design canvas keeps the window; every other tab reads at the
+          dashboard's 1080px */}
+      <div className={`project-body ${tab === 'design' ? 'full' : 'read'}`}>
       {message && <div className="project-workspace-notice success">✓ {message}</div>}
       {error && <div className="project-workspace-notice error">⚠ {error}</div>}
 
