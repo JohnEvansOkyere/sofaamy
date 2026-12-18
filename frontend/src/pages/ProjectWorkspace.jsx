@@ -386,6 +386,9 @@ export default function ProjectWorkspace() {
         </>}
       </header>
 
+      {/* width follows the tab: the design canvas keeps the window, pricing
+          tables get 1280px, the overview and documents read at 1080px */}
+      <div className={`project-body ${tab === 'design' ? 'full' : tab === 'pricing' ? 'table' : 'read'}`}>
       {message && <div className="project-workspace-notice success">✓ {message}</div>}
       {error && <div className="project-workspace-notice error">⚠ {error}</div>}
 
@@ -771,13 +774,13 @@ export default function ProjectWorkspace() {
         </section>
       </div>
 
-      <div className="project-rollups">
-        <div><span>Project items</span><b>{rollups.items.count}</b><small>{rollups.items.total_qty} total units</small></div>
-        <div><span>Approved E / R / F</span><b>{rollups.technical.approved_extractions} / {rollups.technical.approved_drawings} / {rollups.technical.factory_releases}</b><small>of {rollups.items.count} items</small></div>
-        <div><span>Procurement</span><b>{rollups.procurement.shortage_count}</b><small>material lines needing action</small></div>
-        <div><span>Production</span><b>{rollups.production.average_progress}%</b><small>{rollups.production.completed_jobs} of {rollups.production.job_count} jobs complete</small></div>
-        <div><span>Quality</span><b>{rollups.quality.passed}</b><small>{rollups.quality.rework} in rework</small></div>
-        <div><span>Delivery</span><b>{rollups.delivery.completed}/{rollups.delivery.total}</b><small>jobs delivered</small></div>
+      <div className="stats project-rollups">
+        <div className="stat"><span className="lbl">Project items</span><b className="val">{rollups.items.count}</b><small className="meta">{rollups.items.total_qty} total units</small></div>
+        <div className="stat"><span className="lbl">Approved E / R / F</span><b className="val">{rollups.technical.approved_extractions} / {rollups.technical.approved_drawings} / {rollups.technical.factory_releases}</b><small className="meta">of {rollups.items.count} items</small></div>
+        <div className="stat" data-tone={rollups.procurement.shortage_count ? 'orange' : undefined}><span className="lbl">Procurement</span><b className="val">{rollups.procurement.shortage_count}</b><small className="meta">material lines needing action</small></div>
+        <div className="stat"><span className="lbl">Production</span><b className="val">{rollups.production.average_progress}%</b><small className="meta">{rollups.production.completed_jobs} of {rollups.production.job_count} jobs complete</small></div>
+        <div className="stat" data-tone={rollups.quality.rework ? 'orange' : undefined}><span className="lbl">Quality</span><b className="val">{rollups.quality.passed}</b><small className="meta">{rollups.quality.rework} in rework</small></div>
+        <div className="stat"><span className="lbl">Delivery</span><b className="val">{rollups.delivery.completed}/{rollups.delivery.total}</b><small className="meta">jobs delivered</small></div>
       </div>
 
       {!!workspace.alerts.length && <Card title="Project alerts" sub="Operational issues derived from the current project records." className="project-alerts-card">
@@ -829,6 +832,7 @@ export default function ProjectWorkspace() {
         </Card>
       </div>
       </>}
+      </div>
     </>
   )
 }

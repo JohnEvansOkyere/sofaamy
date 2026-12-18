@@ -747,3 +747,13 @@ Evans asked for a shareable HTML walkthrough of one multi-item project moving th
 - **Page fixes:** the Production board was rebuilt from inline styles into `.factory-*` classes (job numbers never wrap; long columns scroll internally). Inventory's stock table is now full width with movements below it. WhatsApp shows 4 primary KPIs with cedi formatting. The Accounts payment form is no longer gold.
 **Why:** The UI read as amateur. It had four competing stat-card designs, every page titled twice, shouty type (uppercase + weights 700–800, with Inter never actually loaded), content stretching edge to edge, a broken Production board, and no mobile navigation at all (at phone width the sidebar filled the screen).
 **What was rejected:** Adopting Tailwind now (it is in the proposed stack but the app is plain CSS; a framework migration is not a visual fix). Animated count-ups or hover lifts (noise). A bottom tab bar on mobile (11 destinations is too many). Dropping all subtitles inside `PageHead` (some carry job/project numbers).
+
+## 2026-12-18 (later), Page width follows the kind of page; KPI tiles are standalone cards (revises the UI overhaul widths)
+**What was decided:** Evans asked for narrower, centred pages and standalone cards, then asked me to decide as the designer. Widths now follow the page type (`Layout.jsx` lists TABLE/BOARD/NARROW):
+- **Summaries, 1080px centred:** Dashboard, Insights, Reports, the project Overview and Documents tabs.
+- **Tables, 1280px centred:** Quotations, Leads, Customers, WhatsApp, Surveys, Technical workflow, Accounts, Drawings, Inventory, Dispatch, Quality, production job pages, the project Pricing tab, the New lead form.
+- **Full width:** the Production and Projects boards, the configurator, the project Design tab.
+- **Settings:** 760px.
+KPI tiles are separate cards (min-height 120px, 16px gaps, `auto-fit minmax(200px,1fr)` so they fill the row). Project overview: the owner/dates strip is now one quiet text line, and the six stage tiles use the same KPI cards, three per row.
+**Why:** At 1280px everything felt stretched. But 1080px for every page truncates 6–9 column registers, and boards/canvases need the whole window.
+**What was rejected:** One width for every page (cuts off table text or wastes canvas space); fixed square tiles (they shrink cedi amounts); auto-fill tracks (left an empty gap beside four cards).

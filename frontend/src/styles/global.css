@@ -49,8 +49,8 @@
   --topbar-h:56px;
   --gutter:40px;
   --w-narrow:760px;
-  --w-default:1280px;
-  --w-wide:1600px;
+  --w-default:1080px;
+  --w-table:1280px;
 
   /* spacing scale — use these, not ad-hoc 18/22/26 */
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
@@ -103,7 +103,8 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1;}
 .main-col{flex:1;min-width:0;display:flex;flex-direction:column;overflow-x:hidden;}
 .content{min-width:0;width:100%;max-width:calc(var(--w-default) + 2 * var(--gutter));margin:0 auto;
   padding:var(--s6) var(--gutter) 64px;}
-.content-board{max-width:calc(var(--w-wide) + 2 * var(--gutter));}
+.content-table{max-width:calc(var(--w-table) + 2 * var(--gutter));}
+.content-board{max-width:none;}
 .content-narrow{max-width:calc(var(--w-narrow) + 2 * var(--gutter));}
 .content-wide{max-width:none;padding:18px 22px 60px;}
 
@@ -271,10 +272,10 @@ a.card:hover{border-color:var(--line-strong);}
 @media(max-width:820px){.g-2,.g-4{grid-template-columns:1fr;}}
 
 /* ---------- KPI ----------
-   One design everywhere. A row of .stat inside .stats becomes a single
-   hairline-divided strip; colour is at most a 6px dot (data-tone). */
-.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 20px;
-  display:flex;flex-direction:column;gap:4px;min-width:0;position:relative;}
+   One design everywhere. Each .stat is its own compact card in a grid;
+   colour is at most a 6px dot (data-tone). */
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;
+  display:flex;flex-direction:column;justify-content:center;gap:6px;min-width:0;min-height:120px;position:relative;}
 .stat .lbl{order:-1;font:var(--t-label);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .stat .val{font:600 26px/32px var(--font);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .stat .trend,.stat .meta{font:var(--t-small);color:var(--ink-3);display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -285,9 +286,7 @@ a.card:hover{border-color:var(--line-strong);}
 .trend.up{color:var(--green);} .trend.down{color:var(--red);} .trend.flat{color:var(--ink-3);}
 .trend svg{width:13px;height:13px;flex-shrink:0;}
 
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
-  border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);overflow:hidden;margin-bottom:var(--s5);}
-.stats > .stat{border:0;border-radius:0;box-shadow:-1px 0 0 var(--line-soft),0 -1px 0 var(--line-soft);}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4);margin-bottom:var(--s5);}
 .stats-more{margin:calc(-1 * var(--s4)) 0 var(--s5);}
 .stats-more > summary{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--pill);font-size:12.5px;font-weight:500;color:var(--ink-2);cursor:pointer;list-style:none;user-select:none;transition:background-color var(--dur) var(--ease);}
 .stats-more > summary::-webkit-details-marker{display:none;}
