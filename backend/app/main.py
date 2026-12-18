@@ -5340,12 +5340,28 @@ def dashboard(db: Session = Depends(get_db)):
     from datetime import timedelta
     now = datetime.utcnow()
 
+    from sqlalchemy.orm import selectinload
+    # Load everything up front in a handful of queries; per-row lazy loads
+    # cost one Supabase round trip each and made this endpoint take ~40s.
     jobs = db.scalars(select(models.Job)).all()
     quotes = db.scalars(select(models.Quote)).all()
     payments = db.scalars(select(models.Payment)).all()
     materials = db.scalars(select(models.Material)).all()
-    projects = db.scalars(select(models.Project)).all()
-    clients = db.scalars(select(models.Client)).all()
+    projects = db.scalars(select(models.Project).options(
+        selectinload(models.Project.jobs),
+        selectinload(models.Project.quotes),
+        selectinload(models.Project.workflow_events),
+        selectinload(models.Project.extractions)
+        .selectinload(models.TechnicalExtraction.items),
+        selectinload(models.Project.production_releases)
+        .selectinload(models.ProductionRelease.drawing_revision),
+    )).all()
+    clients = db.scalars(select(models.Client).options(
+        selectinload(models.Client.jobs))).all()
+    latest_qc_by_job = {}
+    for qc in db.scalars(select(models.QcCheck)
+                         .order_by(models.QcCheck.created_at.desc())):
+        latest_qc_by_job.setdefault(qc.job_id, qc)
 
     active = [j for j in jobs if j.stage != "done"]
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -5413,7 +5429,9 @@ def dashboard(db: Session = Depends(get_db)):
     feed.sort(key=lambda row: row["at"], reverse=True)
     feed = feed[:8]
 
-    job_rows = {j.id: lc.job_summary(db, j) for j in jobs}
+    job_rows = {j.id: lc.job_summary(
+        db, j, paid=received_total.get(j.id, 0.0),
+        qc=latest_qc_by_job.get(j.id)) for j in jobs}
     recent_jobs = [job_rows[j.id] for j in
                    sorted(jobs, key=lambda j: j.created_at, reverse=True)[:6]]
     # Current released projects plus historical jobs already on the factory

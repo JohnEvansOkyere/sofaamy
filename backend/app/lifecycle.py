@@ -46,10 +46,12 @@ def paid_amount(db: Session, job: models.Job) -> float:
         select(models.Payment).where(models.Payment.job_id == job.id)))
 
 
-def paid_pct(db: Session, job: models.Job) -> int:
+def paid_pct(db: Session, job: models.Job, paid: float | None = None) -> int:
     if not job.value:
         return 100 if job.paid == "100%" else 50 if job.paid == "50%" else 0
-    return min(100, round(paid_amount(db, job) / job.value * 100))
+    if paid is None:
+        paid = paid_amount(db, job)
+    return min(100, round(paid / job.value * 100))
 
 
 def latest_qc(db: Session, job: models.Job) -> models.QcCheck | None:
@@ -106,6 +108,10 @@ def material_issue_block_reason(
     """Validate that every inventory row in the approved extraction can issue."""
     problems = []
     non_stock_categories = {"service", "labour", "installation", "tax", "fee"}
+    # One query for every stock code instead of one per extraction row.
+    codes = {item.code.strip() for item in extraction.items or []} - {""}
+    materials = {m.code: m for m in db.scalars(
+        select(models.Material).where(models.Material.code.in_(codes)))} if codes else {}
     for item in extraction.items or []:
         if item.category.strip().lower() in non_stock_categories:
             continue
@@ -113,8 +119,7 @@ def material_issue_block_reason(
         if not code:
             problems.append(f"{item.material}: missing stock code")
             continue
-        material = db.scalar(
-            select(models.Material).where(models.Material.code == code))
+        material = materials.get(code)
         if material is None:
             problems.append(f"{code}: not found in inventory")
             continue
@@ -136,8 +141,12 @@ def material_issue_block_reason(
         f"Approved extraction E{extraction.revision} cannot be issued: {sample}")
 
 
-def advance_block_reason(db: Session, job: models.Job) -> str | None:
-    """Why this job cannot move to the next stage (None = free to move)."""
+_UNSET = object()
+
+
+def advance_block_reason(db: Session, job: models.Job, qc=_UNSET) -> str | None:
+    """Why this job cannot move to the next stage (None = free to move).
+    `qc` may be passed pre-loaded (None = no inspection) to skip a query."""
     nxt_i = stage_index(job.stage) + 1
     if nxt_i >= len(STAGE_KEYS):
         return "Job is already completed"
@@ -156,7 +165,8 @@ def advance_block_reason(db: Session, job: models.Job) -> str | None:
         if issue_block:
             return issue_block
     if job.stage == "qa":
-        qc = latest_qc(db, job)
+        if qc is _UNSET:
+            qc = latest_qc(db, job)
         if qc is None:
             return "QA inspection not recorded yet"
         if qc.result != "pass":
@@ -263,9 +273,14 @@ def ensure_engine_materials(db: Session) -> int:
 
 
 # ── API payload builders ──
-def job_summary(db: Session, j: models.Job) -> dict:
-    paid = paid_amount(db, j)
-    qc = latest_qc(db, j)
+def job_summary(db: Session, j: models.Job, paid: float | None = None,
+                qc=_UNSET) -> dict:
+    """`paid` / `qc` may be passed pre-loaded (list endpoints) to avoid
+    per-job queries; omitted, they are queried as before."""
+    if paid is None:
+        paid = paid_amount(db, j)
+    if qc is _UNSET:
+        qc = latest_qc(db, j)
     extraction = latest_approved_extraction(j.project) if j.project else None
     release = current_production_release(j.project, extraction)
     return {
@@ -279,7 +294,7 @@ def job_summary(db: Session, j: models.Job) -> dict:
         "value": round(j.value, 2), "paid_amount": round(paid, 2),
         "balance": round(max(j.value - paid, 0), 2),
         "deposit_percent": round(j.deposit_percent or 80, 2),
-        "paid": f"{paid_pct(db, j)}%",
+        "paid": f"{paid_pct(db, j, paid)}%",
         "production_authorized": bool(release),
         "factory_release": ({
             "release_number": release.release_number,
@@ -296,7 +311,7 @@ def job_summary(db: Session, j: models.Job) -> dict:
         "delivered_at": j.delivered_at.isoformat() if j.delivered_at else None,
         "created_at": j.created_at.isoformat(),
         "due": j.created_at.strftime("%d %b"),
-        "block": advance_block_reason(db, j),
+        "block": advance_block_reason(db, j, qc),
         "next_stage": (STAGE_LABEL.get(STAGE_KEYS[stage_index(j.stage) + 1])
                        if stage_index(j.stage) + 1 < len(STAGE_KEYS) else None),
     }
