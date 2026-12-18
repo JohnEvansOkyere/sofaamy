@@ -137,8 +137,9 @@ def process_conversation(conv_id: int, rep_guidance: str = "", force: bool = Fal
             return None
         try:
             if auto_send_url and not force:
+                _show_typing(db, conv_id)  # at once, so the customer knows we are here
                 _wait_for_quiet(db, conv_id)
-                _show_typing(db, conv_id)
+                _show_typing(db, conv_id)  # again: WhatsApp drops the bubble after 25 s
             while True:
                 conv = db.get(models.WaConversation, conv_id)
                 db.refresh(conv)
@@ -217,7 +218,13 @@ def _wait_for_quiet(db, conv_id: int):
 
 
 def _show_typing(db, conv_id: int):
+    """Blue ticks and the typing bubble, only when a reply is coming."""
     if not whatsapp.configured():
+        return
+    db.expire_all()
+    conv = db.get(models.WaConversation, conv_id)
+    fresh = [m for m in conv.messages if m.direction == "in" and not m.processed]
+    if not fresh or conv.agent_paused or conv.status == "blocked" or _no_reply_needed(conv, fresh):
         return
     last = db.scalar(select(models.WaMessage.wa_message_id).where(
         models.WaMessage.conversation_id == conv_id, models.WaMessage.direction == "in",
@@ -231,15 +238,20 @@ def _is_ack(text: str) -> bool:
     return not t or bool(ACK.fullmatch(t))
 
 
+def _no_reply_needed(conv, fresh) -> bool:
+    """"ok" / "thanks" after our reply: nothing to answer."""
+    outs = [m for m in conv.messages if m.direction == "out"]
+    return bool(outs) and "?" not in outs[-1].text and all(m.kind == "text" and _is_ack(m.text) for m in fresh)
+
+
 def _handled_without_agents(db, conv, fresh) -> bool:
     """Messages that need no AI: a bare acknowledgement, an opt-out, or a
     flood from one number. Marks them read and returns True if handled."""
     texts = [(m.text or "").strip().lower() for m in fresh]
-    outs = [m for m in conv.messages if m.direction == "out"]
     if any(t in STOP_WORDS for t in texts):
         _escalate(conv, "Customer asked us to stop messaging")
-    elif outs and "?" not in outs[-1].text and all(m.kind == "text" and _is_ack(m.text) for m in fresh):
-        pass  # "ok" / "thanks" after our reply: nothing to answer
+    elif _no_reply_needed(conv, fresh):
+        pass
     elif db.scalar(select(func.count(models.AgentDraft.id)).where(
             models.AgentDraft.conversation_id == conv.id,
             models.AgentDraft.created_at > _now() - timedelta(hours=1))) >= RUNS_PER_HOUR:

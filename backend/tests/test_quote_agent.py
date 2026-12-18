@@ -437,6 +437,26 @@ class QuoteAgentTest(unittest.TestCase):
         self.db.expire_all()
         return self.db.get(models.WaConversation, conv.id)
 
+    def _typing_order(self, conv):
+        """What happens, in order, before the agents run."""
+        calls = []
+        with patch.object(whatsapp, "configured", lambda: True), \
+                patch.object(whatsapp, "mark_read", lambda mid: calls.append(mid)), \
+                patch.object(whatsapp, "send_text", lambda to, text: None), \
+                patch.object(coordinator, "_wait_for_quiet", lambda db, cid: calls.append("wait")), \
+                Fakes(triage(intent="greeting"), [], [], reply="Hello Ama. Send us the sizes."):
+            coordinator.process_conversation(conv.id, auto_send_url="https://bms.example")
+        return calls
+
+    def test_typing_shows_before_the_quiet_wait(self):
+        conv = self.inbound("Hello", f"wamid.{self.phone}.1")
+        self.assertEqual(self._typing_order(conv), [f"wamid.{self.phone}.1", "wait", f"wamid.{self.phone}.1"])
+        self.inbound("ok", f"wamid.{self.phone}.2")  # no reply is coming: no bubble
+        self.assertEqual(self._typing_order(conv), ["wait"])
+        coordinator.take_over(self.db, conv.id, "Kofi Rep")
+        self.inbound("I need 2 windows", f"wamid.{self.phone}.3")  # a rep has the chat
+        self.assertEqual(self._typing_order(conv), ["wait"])
+
     def test_bare_thanks_after_our_reply_gets_no_reply_and_no_ai(self):
         conv = self._quoted()
         self.inbound("Ok thank you 🙏")
