@@ -33,76 +33,11 @@ from .reports import (boq_pdf, cutting_list_pdf, work_order_pdf,
                       project_cutting_list_pdf,
                       elevation_pdf, price_breakdown_pdf)
 
-def _auto_migrate_postgres(conn):
-    """Additive Postgres migration for columns added after their table already
-    existed live (e.g. Supabase). create_all only creates missing tables, not
-    missing columns on tables that already exist, so a column added to a model
-    after that table was first deployed needs this — same idea as the SQLite
-    path below, using Postgres's native IF NOT EXISTS instead of a PRAGMA
-    existence check. Kept separate from the SQLite `wanted` dict below because
-    some of its DDL (e.g. DATETIME) is SQLite-specific and was never meant to
-    run against Postgres. Runs on `conn` — the caller holds the advisory lock
-    that serializes this DDL across serverless cold starts."""
-    from sqlalchemy import text
-    # ALTER TABLE takes an AccessExclusiveLock even when the column already
-    # exists, which deadlocks against live requests during a deploy. Read the
-    # catalog first (no exclusive lock) and only ALTER for missing columns.
-    have = {(r[0], r[1]) for r in conn.execute(text(
-        "SELECT table_name, column_name FROM information_schema.columns "
-        "WHERE table_schema = current_schema()"))}
-    for table, cols in _PG_WANTED_COLUMNS.items():
-        for name, ddl in cols:
-            if (table, name) not in have:
-                conn.execute(text(
-                    f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {ddl}"))
-
-
-_PG_WANTED_COLUMNS = {
-    "technical_extractions": [("design_id", "INTEGER")],
-    "drawing_tasks": [("design_id", "INTEGER")],
-    "production_releases": [("design_id", "INTEGER")],
-    "quotes": [
-        ("extra_extraction_ids", "TEXT DEFAULT '[]'"),
-        ("pricing_mode", "TEXT DEFAULT 'auto'"),
-    ],
-    "wa_conversations": [
-        ("agent_paused", "INTEGER DEFAULT 0"),
-        ("paused_by", "TEXT DEFAULT ''"),
-        ("escalation", "TEXT DEFAULT ''"),
-        ("escalated_at", "TIMESTAMP"),
-    ],
-    "projects": [
-        ("released_to_qc_at", "TIMESTAMP"),
-        ("released_to_qc_by", "TEXT DEFAULT ''"),
-        ("released_to_technical_at", "TIMESTAMP"),
-        ("released_to_technical_by", "TEXT DEFAULT ''"),
-    ],
-}
-
-
-def _postgres_bootstrap_needed(conn) -> bool:
-    """Cheap lock-free check: True only if a model table, a late-added column
-    or a system material is missing. Normally False, so cold starts skip the
-    advisory lock entirely instead of queueing behind each other."""
-    from sqlalchemy import text
-    have = {(r[0], r[1]) for r in conn.execute(text(
-        "SELECT table_name, column_name FROM information_schema.columns "
-        "WHERE table_schema = current_schema()"))}
-    tables = {t for t, _ in have}
-    if not set(Base.metadata.tables) <= tables:
-        return True
-    if any((t, c) not in have
-           for t, cols in _PG_WANTED_COLUMNS.items() for c, _ in cols):
-        return True
-    codes = {r[0] for r in conn.execute(text("SELECT code FROM materials"))}
-    return any(m[0] not in codes for m in lc.SYSTEM_MATERIALS)
-
-
 def _auto_migrate():
     """Additive SQLite migration: create_all makes new TABLES but not new
     COLUMNS — add any the models gained, so existing databases keep working."""
     if engine.dialect.name != "sqlite":
-        return  # Postgres handled by `_startup_init` under an advisory lock
+        return  # Postgres is migrated by Alembic (backend/build.py)
     from sqlalchemy import text
     wanted = {
         "jobs": [("value", "FLOAT DEFAULT 0"), ("driver", "TEXT DEFAULT ''"),
@@ -161,34 +96,18 @@ def _auto_migrate():
 
 
 def _startup_init():
-    """Bootstrap schema + catalog once per process.
+    """Local SQLite only: create tables/columns and seed system materials.
 
-    Serverless (Vercel) cold-starts several instances at once, all pointing at
-    the same Supabase Postgres. Unserialized DDL here deadlocks them — two
-    instances running `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` on the same
-    table (or create_all) block each other with AccessExclusiveLock vs
-    AccessShareLock and some requests end up 500ing while the instance fails
-    to import. A Postgres advisory *transaction* lock serializes the whole
-    bootstrap: the first instance does the work, the rest wait, then no-op
-    (IF NOT EXISTS / PRAGMA guards). The lock auto-releases when the
-    transaction commits or the connection dies.
+    Postgres (production) does no DDL at startup. Its schema is migrated once
+    per release by Alembic in the Vercel build step (`backend/build.py`):
+    startup DDL from many cold-starting instances deadlocked live traffic.
     """
     if engine.dialect.name == "postgresql":
-        from sqlalchemy import text
-        from sqlalchemy.orm import Session
-        with engine.connect() as conn:
-            if not _postgres_bootstrap_needed(conn):
-                return
-        with engine.begin() as conn:
-            conn.execute(text("SELECT pg_advisory_xact_lock(72991)"))
-            Base.metadata.create_all(bind=conn)
-            _auto_migrate_postgres(conn)
-            lc.ensure_engine_materials(Session(bind=conn))
-    else:
-        Base.metadata.create_all(bind=engine)
-        _auto_migrate()
-        with SessionLocal() as _db:
-            lc.ensure_engine_materials(_db)
+        return
+    Base.metadata.create_all(bind=engine)
+    _auto_migrate()
+    with SessionLocal() as _db:
+        lc.ensure_engine_materials(_db)
 
 
 _startup_init()
