@@ -46,9 +46,9 @@ def trace(name):
     return {"agent": name, "output": {}}
 
 
-def triage(intent="quote_request", needs_human=False, name="Ama", location="East Legon"):
+def triage(intent="quote_request", needs_human=False, name="Ama", location="East Legon", questions=()):
     return lambda messages, guidance="": (s.Triage(
-        intent=intent, customer_name=name, site_location=location,
+        intent=intent, customer_questions=list(questions), customer_name=name, site_location=location,
         needs_human=needs_human, human_reason="needs a person" if needs_human else "",
         summary="wants a price"), trace("triage"))
 
@@ -77,7 +77,7 @@ GOOD_QUOTE = ("Hello Ama, thanks for reaching out.\n\n" + s.QUOTE_LINES +
 class Fakes:
     """Patch all four specialists for one test."""
 
-    def __init__(self, tri, extracts, verifies, reply=GOOD_QUOTE):
+    def __init__(self, tri, extracts, verifies, reply=GOOD_QUOTE, needs_team=()):
         self.calls = {"extract": 0, "verify": 0}
         extracts, verifies = list(extracts), list(verifies)
 
@@ -93,8 +93,13 @@ class Fakes:
         self.patches = [
             patch.object(s, "triage", tri), patch.object(s, "extract", extract),
             patch.object(s, "verify", verify),
-            patch.object(s, "write", lambda kind, brief, m, g="": (s.Reply(message=reply), trace("write"))),
+            patch.object(s, "write", self._write),
         ]
+        self.reply, self.needs_team = reply, list(needs_team)
+
+    def _write(self, kind, brief, messages, guidance=""):
+        self.brief = brief
+        return s.Reply(message=self.reply, needs_team=self.needs_team), trace("write")
 
     def __enter__(self):
         for p in self.patches:
@@ -205,6 +210,44 @@ class QuoteAgentTest(unittest.TestCase):
             draft = self.run_agents(conv)
         self.assertEqual(draft.kind, "handoff")
         self.assertTrue(draft.needs_attention)
+
+    def test_general_question_is_answered_not_handed_off(self):
+        conv = self.inbound("Do you people do installation too?")
+        with Fakes(triage(intent="question", questions=["Do you do installation?"]), [], [],
+                   reply="Yes, our team delivers and installs everything we make.") as fakes:
+            draft = self.run_agents(conv)
+        self.assertEqual(draft.kind, "reply")
+        self.assertEqual(fakes.calls, {"extract": 0, "verify": 0})
+        self.assertEqual(fakes.brief["customer_questions"], ["Do you do installation?"])
+        self.assertFalse(draft.needs_attention)
+
+    def test_question_the_profile_cannot_answer_is_flagged_for_the_rep(self):
+        conv = self.inbound("Where is your office?")
+        with Fakes(triage(intent="question", questions=["Where is your office?"]), [], [],
+                   reply="Let me confirm the directions with the team for you.",
+                   needs_team=["Office address"]):
+            draft = self.run_agents(conv)
+        self.assertEqual(draft.kind, "reply")
+        self.assertTrue(draft.needs_attention)
+        self.assertTrue(any("Office address" in i for i in json.loads(draft.payload_json)["issues"]))
+
+    def test_question_alongside_sizes_is_passed_to_the_quote_writer(self):
+        conv = self.inbound("2 sliding windows 1500x1250, do you install?")
+        with Fakes(triage(questions=["Do you install?"]), [spec([item()])], [passed(1)]) as fakes:
+            draft = self.run_agents(conv)
+        self.assertEqual(draft.kind, "quote")
+        self.assertEqual(fakes.brief["customer_questions"], ["Do you install?"])
+
+    def test_thanks_after_a_quote_gets_a_reply_not_a_new_quote(self):
+        conv = self.inbound("sliding window 1500x1250")
+        with Fakes(triage(), [spec([item(qty=1)])], [passed(1)]):
+            self.run_agents(conv)
+        self.inbound("ok thank you, I will discuss with my husband")
+        with Fakes(triage(intent="thanks"), [], [], reply="You're welcome, Ama. Take your time.") as fakes:
+            draft = self.run_agents(conv)
+        self.assertEqual(draft.kind, "reply")
+        self.assertEqual(fakes.calls, {"extract": 0, "verify": 0})
+        self.assertEqual(fakes.brief["quote_already_sent"], ["Trialco Sliding Window 1500×1250 mm × 1"])
 
     def test_new_message_supersedes_pending_draft(self):
         conv = self.inbound("sliding window 1500x1250")

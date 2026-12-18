@@ -21,6 +21,8 @@ LOCK_STALE = timedelta(minutes=6)
 WINDOW = timedelta(hours=24)  # WhatsApp customer-service window for free-form replies
 IMAGE_MIMES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 HISTORY = 30
+HANDOFF_INTENTS = ("payment_proof", "complaint", "accept_quote")
+QUOTE_INTENTS = ("quote_request", "more_details", "quote_change")
 MONEY = re.compile(r"(GH₵|GHS|₵|cedi)", re.I)
 
 
@@ -214,6 +216,8 @@ def _message(kind, brief, messages, rep_guidance, trace, name):
     fallback = FALLBACK[kind].format(
         name=name or "there",
         questions="\n".join(f"• {q}" for q in brief.get("questions", [])))
+    if kind == "reply" and brief.get("customer_questions"):
+        fallback = FALLBACK["handoff"].format(name=name or "there")
     try:
         reply, t = agents.write(kind, brief, messages, rep_guidance)
         trace.append(t)
@@ -221,12 +225,20 @@ def _message(kind, brief, messages, rep_guidance, trace, name):
     except Exception as exc:
         trace.append({"agent": "write", "error": str(exc)})
         return fallback, ["Writer failed; standard wording used"]
+    notes = [f"Customer asked something the agent can't answer yet: {q}" for q in reply.needs_team]
     if kind == "quote":
         if text.count(agents.QUOTE_LINES) != 1 or text.count(agents.QUOTE_LINK) != 1:
-            return fallback, ["Writer left out the price/link placeholders; standard wording used"]
+            return fallback, notes + ["Writer left out the price/link placeholders; standard wording used"]
     if MONEY.search(text.replace(agents.QUOTE_LINES, "")):
-        return fallback, ["Writer mentioned money itself; standard wording used"]
-    return text, []
+        return fallback, notes + ["Writer mentioned money itself; standard wording used"]
+    return text, notes
+
+
+def _quoted_items(conv) -> list[str]:
+    """What we last quoted this customer, so questions about it can be answered."""
+    items = json.loads(conv.spec_json or "{}").get("items", [])
+    return [f"{catalog.product_name(i['product_id'])} {i['width_mm']}×{i['height_mm']} mm × {i['qty']}"
+            for i in items]
 
 
 def run_pipeline(db, conv, rep_guidance: str = "") -> models.AgentDraft:
@@ -245,14 +257,20 @@ def run_pipeline(db, conv, rep_guidance: str = "") -> models.AgentDraft:
     if any(m.kind == "audio" and not m.text for m in messages[-3:]):
         tri.needs_human, tri.human_reason = True, tri.human_reason or "Customer sent a voice note"
 
-    if tri.needs_human or tri.intent in ("payment_proof", "complaint", "accept_quote",
-                                         "quote_question", "other"):
+    asked = tri.customer_questions
+    if tri.needs_human or tri.intent in HANDOFF_INTENTS:
         kind, needs_attention = "handoff", True
         issues.append(tri.human_reason or f"Intent: {tri.intent}")
         brief = {"customer_name": name, "situation": tri.summary}
         conv.status = "handoff"
-    elif tri.intent == "greeting" and not conv.spec_json:
-        kind, brief = "reply", {"customer_name": name, "goal": "Welcome them and ask what they need a quotation for (type, size width × height, quantity)"}
+    elif tri.intent not in QUOTE_INTENTS:
+        # greeting, thanks, general or quote questions: answer like a rep would
+        kind = "reply"
+        brief = {"customer_name": name, "situation": tri.summary, "customer_questions": asked,
+                 "quote_already_sent": _quoted_items(conv)}
+        needs_attention = tri.intent == "other"
+        if needs_attention:
+            issues.append(f"Unusual message: {tri.summary}")
         conv.status = "awaiting_rep"
     else:
         spec, check = _spec_flow(messages, rep_guidance, trace)
@@ -262,7 +280,7 @@ def run_pipeline(db, conv, rep_guidance: str = "") -> models.AgentDraft:
             kind = "ask_details"
             if not questions:
                 questions = ["Please share the type of window/door/glass, the size (width × height) and the quantity."]
-            brief = {"customer_name": name, "questions": questions,
+            brief = {"customer_name": name, "questions": questions, "customer_questions": asked,
                      "already_understood": [f"{catalog.product_name(i['product_id'])} {i['width_mm']}×{i['height_mm']} mm × {i['qty']}" for i in complete]}
             payload["questions"] = questions
         else:
@@ -273,6 +291,7 @@ def run_pipeline(db, conv, rep_guidance: str = "") -> models.AgentDraft:
             brief = {"customer_name": name,
                      "items": [f"{l['name']} {l['width_mm']}×{l['height_mm']} mm × {l['qty']}" for l in priced["lines"]],
                      "assumptions": sorted({a for i in complete for a in i["assumptions"]}),
+                     "customer_questions": asked,
                      "not_quoted_rep_will_follow_up": spec.unsupported_requests}
             conv.spec_json = json.dumps({"items": complete, "location": tri.site_location or ""})
         needs_attention = bool(issues) or confidence < LOW_CONFIDENCE
