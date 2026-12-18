@@ -91,6 +91,7 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1;}
 .sb-link.active::before{content:'';position:absolute;left:-12px;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--gold);}
 .sb-link .tag{margin-left:auto;font-size:9.5px;font-weight:700;padding:1px 7px;border-radius:20px;background:var(--gold);color:var(--navy-900);letter-spacing:.03em;}
 .sb-link .count{margin-left:auto;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:20px;background:rgba(255,255,255,.12);color:#fff;}
+.sb-link .count.alert{background:var(--red);}
 .sb-foot{padding:14px 18px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;color:rgba(255,255,255,.4);}
 .sb-foot b{color:rgba(255,255,255,.7);font-weight:600;}
 

@@ -377,3 +377,12 @@ export const getAgentStats = () => getJSON('/api/agent/stats')
 export const getAgentConversationForProject = (projectId) => getJSON(`/api/agent/by-project/${projectId}`)
 export const simulateAgentMessage = (data) =>
   post('/api/agent/simulate', data).then(r => r.json())
+export const getAgentAttention = () => getJSON('/api/agent/attention')
+export const takeOverConversation = (id, reviewer) =>
+  post(`/api/agent/conversations/${id}/take-over`, { reviewer }).then(r => r.json())
+export const handBackConversation = (id) =>
+  post(`/api/agent/conversations/${id}/hand-back`, {}).then(r => r.json())
+export const blockConversation = (id, blocked) =>
+  post(`/api/agent/conversations/${id}/block`, { blocked }).then(r => r.json())
+export const sendAgentFollowup = (id, reviewer) =>
+  post(`/api/agent/conversations/${id}/followup`, { reviewer }).then(r => r.json())

@@ -75,7 +75,12 @@ CASES = [
      "quote", [(SLIDING_W, 1500, 1250, 2)], {"attention": True, "absent": [DURATION]}),
     (["am I chatting with a real person or a robot?"],
      "reply", [], {"present": [r"assistant"]}),
-    (["Please can you reduce the price small, it is too much"], "handoff", []),
+    # negotiation: answered politely (no discount, no amounts) and a rep is flagged
+    (["2 sliding windows 1500x1250 please",
+      ">Hello, here is your estimate:\n1. Trialco Sliding Window — 1500 × 1250 mm × 2: GHS 21,853.19\n"
+      "Labour: GHS 514.37\n*Total: GHS 22,367.56*\nFinal after site measurement.",
+      "Please can you reduce the price small, it is too much"],
+     "reply", [], {"attention": True, "absent": [r"GHS|₵|\d+\s*%"]}),
     (["Do I have to pay everything before you start?"],
      "reply", [], {"present": [r"half|50|deposit"], "absent": [r"GHS|₵"]}),
     # ── mid-conversation: no re-greeting, answers about the quote already sent ──

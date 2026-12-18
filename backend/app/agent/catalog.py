@@ -10,11 +10,10 @@ import json
 from datetime import datetime
 from types import SimpleNamespace
 
+from ..pricing import FRAME_QUOTE_RATES
+
 # ── Frame (aluminium) — frontend/src/lib/frameCatalog.js FRAME_PRODUCT_GROUPS
-FRAME_RATES = {  # FRAME_QUOTE_RATES, GHS per m²
-    "slidingDoor": 1900, "slidingWindow": 1900, "projected": 2350,
-    "casement": 2350, "fixed": 1900, "swingDoor": 1900, "hingeDoor": 1900,
-}
+FRAME_RATES = FRAME_QUOTE_RATES  # GHS per m², the pricing engine's own table
 FRAME_PRODUCTS = {
     "trialco-sliding-window": ("Trialco Sliding Window", "trialco", "slidingWindow", 2, "sliding"),
     "trialco-sliding-door": ("Trialco Sliding Door", "trialco", "slidingDoor", 2, "sliding"),

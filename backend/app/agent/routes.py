@@ -37,8 +37,10 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
     raw = await request.body()
     if not whatsapp.signature_ok(raw, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(401, "Bad signature")
+    payload = json.loads(raw or b"{}")
+    coordinator.record_delivery_failures(db, whatsapp.parse_failures(payload))
     conv_ids = set()
-    for msg in whatsapp.parse_webhook(json.loads(raw or b"{}")):
+    for msg in whatsapp.parse_webhook(payload):
         media = None
         if msg["media_id"] and msg["kind"] in ("image", "document"):
             try:
@@ -49,7 +51,8 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
         if conv is not None:
             conv_ids.add(conv.id)
     # Meta wants a fast 200; the agents run after the response is sent.
-    for conv_id in conv_ids:
+    # Each delivery (status updates included) also restarts killed runs.
+    for conv_id in conv_ids | set(coordinator.stranded(db)):
         background.add_task(coordinator.process_conversation, conv_id,
                             auto_send_url=_public_url(request))
     return {"ok": True}
@@ -59,7 +62,9 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
 
 @router.get("/api/agent/status")
 def agent_status():
-    return {"whatsapp_live": whatsapp.configured(), "model": specialists.MODEL}
+    return {"whatsapp_live": whatsapp.configured(), "model": specialists.MODEL,
+            "fast_model": specialists.FAST_MODEL,
+            "followup_template": whatsapp.followup_template()}
 
 
 def _draft_payload(d: models.AgentDraft) -> dict:
@@ -157,7 +162,42 @@ def stats(db: Session = Depends(get_db)):
         "to_review": db.scalar(select(func.count(D.id)).where(D.status.in_(("pending", "send_failed")))),
         "handoffs_open": db.scalar(select(func.count(C.id)).where(C.status == "handoff")),
         "median_review_minutes": round(waits[len(waits) // 2], 1) if waits else None,
+        "needs_you": sum(1 for c in db.scalars(select(C)).all() if coordinator.needs_you(c)),
+        **_usage_today(db, start),
     }
+
+
+# USD per million tokens: input, output, cache read, cache write. Estimate only.
+PRICES = {"claude-opus-5-5": (4.0, 20.0, 0.20, 5.0),
+          "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5),
+          "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125)}
+
+
+def _usage_today(db, start) -> dict:
+    """AI cost today, and the share of today's conversations that no person
+    had to touch (no rep message, no escalation)."""
+    D, M, C = models.AgentDraft, models.WaMessage, models.WaConversation
+    cost = 0.0
+    for d in db.scalars(select(D).where(D.created_at >= start)).all():
+        for t in json.loads(d.payload_json or "{}").get("trace", []):
+            p = PRICES.get(t.get("model"), PRICES["claude-opus-5-5"])
+            cost += (t.get("input_tokens", 0) * p[0] + t.get("output_tokens", 0) * p[1]
+                     + t.get("cache_read_tokens", 0) * p[2] + t.get("cache_write_tokens", 0) * p[3]) / 1e6
+    active = set(db.scalars(select(M.conversation_id).where(M.direction == "in", M.created_at >= start)).all())
+    touched = set(db.scalars(select(M.conversation_id).where(
+        M.direction == "out", M.created_at >= start, M.sent_by != coordinator.AGENT)).all())
+    touched |= set(db.scalars(select(C.id).where(C.escalated_at >= start)).all())
+    return {"ai_cost_usd": round(cost, 2),
+            "handled_by_agent_pct": round(100 * len(active - touched) / len(active)) if active else None}
+
+
+@router.get("/api/agent/attention")
+def attention(db: Session = Depends(get_db)):
+    """For the menu badge and alerts: conversations a person must look at."""
+    rows = [(c, coordinator.needs_you(c)) for c in db.scalars(
+        select(models.WaConversation).order_by(models.WaConversation.updated_at.desc())).all()]
+    rows = [{"id": c.id, "name": c.profile_name or f"+{c.wa_id}", "reason": r} for c, r in rows if r]
+    return {"count": len(rows), "items": rows[:10]}
 
 
 def _quote_value(d) -> float:
@@ -172,7 +212,10 @@ def by_project(project_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/api/agent/inbox")
-def inbox(db: Session = Depends(get_db)):
+def inbox(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    for conv_id in coordinator.stranded(db):  # a run was killed: start it again
+        background.add_task(coordinator.process_conversation, conv_id,
+                            auto_send_url=_public_url(request))
     rows = []
     for conv in db.scalars(select(models.WaConversation)
                            .order_by(models.WaConversation.updated_at.desc())).all():
@@ -184,6 +227,8 @@ def inbox(db: Session = Depends(get_db)):
             "last_text": (last.text or f"[{last.kind}]")[:120] if last else "",
             "pending_kind": pending.kind if pending else None,
             "needs_attention": bool(pending and pending.needs_attention) or bool(conv.last_error),
+            "needs_you": coordinator.needs_you(conv),
+            "paused": bool(conv.agent_paused), "paused_by": conv.paused_by,
             "processing": conv.processing_started_at is not None,
             "error": conv.last_error, "project_id": conv.project_id,
         })
@@ -200,6 +245,10 @@ def conversation(conv_id: int, db: Session = Depends(get_db)):
         "id": conv.id, "wa_id": conv.wa_id, "name": conv.profile_name,
         "status": conv.status, "error": conv.last_error,
         "processing": conv.processing_started_at is not None,
+        "needs_you": coordinator.needs_you(conv), "escalated_at": conv.escalated_at.isoformat()
+        if conv.escalation and conv.escalated_at else None,
+        "paused": bool(conv.agent_paused), "paused_by": conv.paused_by,
+        "window_open": coordinator.window_open(conv),
         "project_id": conv.project_id, "lead_id": conv.lead_id,
         "project_number": project.project_number if project else None,
         "timeline": _timeline(conv),
@@ -301,3 +350,41 @@ def simulate(req: SimulateIn, db: Session = Depends(get_db)):
         "kind": kind, "text": req.text.strip(), "mime": req.mime}, media)
     coordinator.process_conversation(conv.id)
     return conversation(conv.id, db)
+
+
+class RepIn(BaseModel):
+    reviewer: str = ""
+
+
+def _rep(req: RepIn) -> str:
+    if not req.reviewer.strip():
+        raise HTTPException(400, "Reviewer name is required")
+    return req.reviewer.strip()
+
+
+@router.post("/api/agent/conversations/{conv_id}/take-over")
+def take_over(conv_id: int, req: RepIn, db: Session = Depends(get_db)):
+    coordinator.take_over(db, conv_id, _rep(req))
+    return conversation(conv_id, db)
+
+
+@router.post("/api/agent/conversations/{conv_id}/hand-back")
+def hand_back(conv_id: int, db: Session = Depends(get_db)):
+    coordinator.hand_back(db, conv_id)
+    return conversation(conv_id, db)
+
+
+class BlockIn(BaseModel):
+    blocked: bool = True
+
+
+@router.post("/api/agent/conversations/{conv_id}/block")
+def block(conv_id: int, req: BlockIn, db: Session = Depends(get_db)):
+    coordinator.set_blocked(db, conv_id, req.blocked)
+    return conversation(conv_id, db)
+
+
+@router.post("/api/agent/conversations/{conv_id}/followup")
+def followup(conv_id: int, req: RepIn, db: Session = Depends(get_db)):
+    coordinator.send_followup(db, conv_id, _rep(req))
+    return conversation(conv_id, db)

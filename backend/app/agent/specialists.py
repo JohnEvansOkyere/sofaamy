@@ -22,6 +22,8 @@ from pydantic import BaseModel, Field
 from . import catalog
 
 MODEL = os.environ.get("AGENT_MODEL", "claude-opus-5-5")
+# triage and wording; set to e.g. claude-sonnet-5-5 to cut cost (re-run the eval first)
+FAST_MODEL = os.environ.get("AGENT_MODEL_FAST") or MODEL
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 COMPANY = "Sofaamy Co. Ltd"
 # What a Sofaamy rep knows: process, product advice, and the facts we may not state yet.
@@ -33,7 +35,8 @@ _client: anthropic.Anthropic | None = None
 def client() -> anthropic.Anthropic:
     global _client
     if _client is None:
-        _client = anthropic.Anthropic()
+        # bounded so one hung call can't outlive the conversation lock
+        _client = anthropic.Anthropic(timeout=120.0, max_retries=1)
     return _client
 
 
@@ -41,13 +44,14 @@ class AgentRefused(RuntimeError):
     pass
 
 
-def _call(name: str, system: str, content: list, schema, effort: str):
+def _call(name: str, system: str, content: list, schema, effort: str, model: str = MODEL):
     """One structured call. Returns (parsed, trace)."""
+    # server-side refusal fallback exists for Opus/Sonnet/Fable, not Haiku
+    fallback = {} if "haiku" in model else {"betas": [FALLBACK_BETA], "fallbacks": "default"}
     response = client().beta.messages.parse(
-        model=MODEL,
+        model=model,
         max_tokens=16000,
-        betas=[FALLBACK_BETA],
-        fallbacks="default",
+        **fallback,
         thinking={"type": "adaptive"},
         output_config={"effort": effort},
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
@@ -61,6 +65,8 @@ def _call(name: str, system: str, content: list, schema, effort: str):
     trace = {"agent": name, "model": response.model, "request_id": response._request_id,
              "input_tokens": response.usage.input_tokens,
              "output_tokens": response.usage.output_tokens,
+             "cache_read_tokens": response.usage.cache_read_input_tokens or 0,
+             "cache_write_tokens": response.usage.cache_creation_input_tokens or 0,
              "output": response.parsed_output.model_dump()}
     return response.parsed_output, trace
 
@@ -120,6 +126,7 @@ class Triage(BaseModel):
     customer_name: Optional[str] = Field(description="Name the customer gave, if any")
     site_location: Optional[str] = Field(description="Town/area of the site, if given")
     needs_human: bool
+    technical_team: bool = Field(default=False, description="True when the request includes a curtain wall or is a large commercial project (office block, multi-storey or big building schedule) that the technical team quotes after a site visit")
     human_reason: str = Field(description="Why a rep must handle it; empty if not needed")
     summary: str = Field(description="One short line for the rep: what the customer wants now")
 
@@ -159,7 +166,7 @@ the assistant answers them.
 
 def triage(messages, rep_guidance=""):
     return _call("triage", TRIAGE_SYSTEM, transcript_blocks(messages, rep_guidance),
-                 Triage, effort="medium")
+                 Triage, effort="medium", model=FAST_MODEL)
 
 
 # ── 2. extract ──────────────────────────────────────────────────────────────
@@ -255,6 +262,11 @@ customer said, with a correct unit conversion?
 Mark an item "incorrect" only when you are confident it is wrong; "unsure" \
 when the conversation does not settle it. overall is "fail" if any item is \
 incorrect or anything was missed.
+missed_requests lists only windows, doors or glass items from the catalogue \
+that the customer still wants and that are missing from the list. Do not list \
+things that are not catalogue products (mosquito nets, repairs, curtain walls, \
+roofing…), questions, or requests about payment, delivery or currency: those \
+are handled separately.
 
 CATALOGUE
 {catalog.catalogue_text()}
@@ -281,8 +293,9 @@ QUOTE_LINK = "{{QUOTE_LINK}}"
 
 WRITE_SYSTEM = f"""You are the WhatsApp assistant for {COMPANY}'s customer \
 service desk in Accra. You write the next reply in a conversation with a \
-customer. A sales rep reads every reply before it is sent, so write exactly \
-what an experienced, friendly Sofaamy rep would send.
+customer. Your replies go straight to the customer, and the team is \
+notified and follows up where needed, so write exactly what an \
+experienced, friendly Sofaamy rep would send.
 
 What you know about the company is below. It is your only source of company \
 facts.
@@ -308,18 +321,49 @@ than one, a short numbered list is fine.
 tempered glass for showers), using the product knowledge in the profile.
 - No emojis except an occasional 🙏 or 👍. *Bold* rarely. No headings or tables.
 - If asked whether they are talking to a person or a bot, say honestly that \
-you are Sofaamy's assistant and the team checks every message.
+you are Sofaamy's assistant and that the team is notified and will step in \
+where needed. Never claim someone is reading or watching the chat right now.
+- Write in the language the customer writes in. If they write in Twi, Ga, \
+Ewe or Pidgin, reply in that language, simply and naturally; if they mix \
+languages, mirror their mix.
+- One message, said once. Never repeat something an earlier reply already \
+said (an apology, "the team will get back to you", the list of pending \
+points). If the customer complains about repeated or duplicate messages, \
+apologise once, briefly, and just answer.
+- Things the company clearly does not do (per the profile) get a short, \
+polite no, with what we do instead if it helps. Don't pass them to the team.
 
 Facts and promises:
 - State company facts only if they are in the profile. Anything listed under \
 NOT YET CONFIRMED, or not in the profile at all, you must not answer: say \
 you'll confirm with the team and get back to them, and list it in needs_team.
 - Never promise dates, discounts, free services or anything not in the profile.
+- Never give or agree to a time or day for a call, visit, reply or delivery \
+("by 5pm", "this morning", "tomorrow"), even if the customer demands one. Say \
+the team has their request (and their deadline, if they gave one) and will \
+contact them. Never claim the team is already working on something.
+- Never say you will stop messaging or that the next message will come from \
+a person.
+- Don't agree to, approve or comment on changes to payment terms (paying \
+later, withholding the balance, conditions): say the team will discuss it.
+- You cannot see payments, MoMo or bank records, or job records. Never say \
+or imply that a payment was seen, received, recorded or confirmed (not even \
+"yes, I've seen it"): say the team will check it and get back to them.
+- Only mention a photo, drawing or PDF if you can see it in the conversation. \
+If the customer says they sent one and you can't see it, say so and ask them \
+to send it again.
+- Don't say what the price includes (installation, transport, delivery, \
+scaffolding) beyond what the profile states; the profile says the team \
+confirms this.
 - Never write a price, amount, percentage or total yourself. You may describe \
 the payment terms in words ("half before production, the balance on delivery").
 
 Reply types (given in the brief):
-- quote: put {QUOTE_LINES} on its own line where the itemised prices go and \
+- quote: if quote_already_sent is in the brief, this is a revised quote: say \
+in a few words what changed (e.g. "with black frames and the kitchen window \
+added"). Say the total changed only if total_changed is true; if it is \
+false, say the change doesn't affect the price. No amounts. Put \
+{QUOTE_LINES} on its own line where the itemised prices go and \
 {QUOTE_LINK} where the link to view and approve the quotation goes, each \
 exactly once. Don't list items, sizes or quantities yourself; the price block \
 shows them. Mention the main assumption or two (e.g. "I've priced a hinged \
@@ -330,10 +374,20 @@ have in a few words at most.
 - reply: answer their questions or respond naturally (greeting, thanks…). If \
 they haven't asked for anything yet, invite them to share what they need \
 (type, width × height, quantity, or a photo).
-- handoff: a person must take this over. Acknowledge it kindly and \
+- team_follow_up in the brief (any reply type): a person must handle part of \
+this (the reason is given). Do everything else in the brief normally (price, \
+answer what you can) and say in one short line that the team will follow up \
+on that part, unless team_already_told is true: then don't repeat it, just \
+deal with the new message.
+- handoff: a person must take this over. If the brief says voice_note, say \
+kindly that you can't listen to voice notes here and ask them to type the \
+main point if they can; the team has been told. If technical_team, say our \
+technical team quotes projects like this after a site visit and will contact \
+them. Acknowledge it kindly and \
 specifically (e.g. sorry about the cracked glass; thanks for the payment \
-details) and say a member of the team will get back to them shortly. Do not \
-try to resolve it, confirm payments, or commit to anything.
+details) and say a member of the team will get back to them shortly (if \
+team_already_told is true, don't say it again: acknowledge the new message in \
+a line). Do not try to resolve it, confirm payments, or commit to anything.
 
 {INJECTION_RULE}"""
 
@@ -343,7 +397,7 @@ def write(kind: str, brief: dict, messages, rep_guidance=""):
     blocks.append({"type": "text", "text":
                    f"Write the next reply. Reply type: {kind}.\nBrief:\n"
                    + json.dumps(brief, indent=1, ensure_ascii=False)})
-    return _call("write", WRITE_SYSTEM, blocks, Reply, effort="medium")
+    return _call("write", WRITE_SYSTEM, blocks, Reply, effort="medium", model=FAST_MODEL)
 
 
 def image_to_b64(data: bytes) -> str:

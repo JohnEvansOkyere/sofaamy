@@ -52,6 +52,12 @@ def _auto_migrate_postgres(conn):
             ("extra_extraction_ids", "TEXT DEFAULT '[]'"),
             ("pricing_mode", "TEXT DEFAULT 'auto'"),
         ],
+        "wa_conversations": [
+            ("agent_paused", "INTEGER DEFAULT 0"),
+            ("paused_by", "TEXT DEFAULT ''"),
+            ("escalation", "TEXT DEFAULT ''"),
+            ("escalated_at", "TIMESTAMP"),
+        ],
         "projects": [
             ("released_to_qc_at", "TIMESTAMP"),
             ("released_to_qc_by", "TEXT DEFAULT ''"),
@@ -86,6 +92,12 @@ def _auto_migrate():
             ("extraction_revision", "INTEGER"),
         ],
         "drawing_files": [("checksum_sha256", "TEXT DEFAULT ''")],
+        "wa_conversations": [
+            ("agent_paused", "INTEGER DEFAULT 0"),
+            ("paused_by", "TEXT DEFAULT ''"),
+            ("escalation", "TEXT DEFAULT ''"),
+            ("escalated_at", "DATETIME"),
+        ],
         "technical_extractions": [("design_id", "INTEGER")],
         "drawing_tasks": [("design_id", "INTEGER")],
         "production_releases": [

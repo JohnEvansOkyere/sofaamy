@@ -698,3 +698,39 @@ Evans asked for a shareable HTML walkthrough of one multi-item project moving th
 **What was decided:** Replies to inbound WhatsApp messages are sent by the agent itself, with no rep click. This covers answers, questions back, handoff holding replies and quotes. One exception: a quote the checks flag (low confidence, checker disagreement, size problem, writer fallback) is not sent. The customer gets a short "our team is checking your quotation" message, and the priced draft waits in the `/whatsapp` inbox for a rep to approve. Drafts made by a rep's Regenerate still wait for that rep. Auto-sent messages and records are attributed to "Sofaamy Assistant".
 **Why:** Evans: "this should be an agentic system — what is the use of the agent if a human approves all messages." With an approval gate on every message, customers got no reply at all on the first live test. The flagged-quote hold keeps the rule that a doubtful price never reaches a customer.
 **What was rejected:** Keeping approval on every message (the 2026-12-17 decision; it defeats the purpose of the demo). Auto-sending flagged quotes too (risks a wrong price going to a customer). Leaving flagged quotes silent until a rep acts (customer gets no answer, which is the problem we are solving).
+
+## 2026-12-18 (later), Agent runs retry themselves
+**What was decided:** A failed agent run is retried automatically, up to 3 attempts in total (waits of 3 s and 10 s), before the error is shown in the inbox. Only the agents' step is retried, not the WhatsApp send. "Run agent" stays as the manual fallback.
+**Why:** Evans: staff shouldn't have to click "Run agent" to recover from a passing failure.
+**What was rejected:** Retrying the send too (a send that failed after reaching Meta could message the customer twice).
+
+## 2026-12-18 (later), Rep takeover, visible escalations and reliability fixes for the WhatsApp agent
+**What was decided:** After the agent audit, Evans asked to fix everything except logins. Sofaamy reps will answer from the `/whatsapp` inbox, not from phones, so takeover matters.
+- Each conversation now has `agent_paused` / `paused_by` and `escalation` / `escalated_at`.
+- The agent stays quiet while paused. Pausing happens when a rep replies, presses Take over, a flagged quote is held, the customer sends STOP, or one number gets more than 20 agent runs in an hour. "Hand back to agent" clears it.
+- A handoff (payment, complaint…) escalates but does NOT pause. This matches the parallel stress-test fix: the agent keeps answering until a rep actually takes over.
+- "Needs you" (`coordinator.needs_you`) covers: an escalation, an agent error, a draft waiting, a customer waiting on a paused chat, or a message unanswered for 2+ minutes. It drives a "Needs you" filter (the default view), a red count on the WhatsApp menu item (polled every 15 s on every page), a beep and a browser notification.
+- Reliability: inbound messages are marked processed in the same commit as the draft. A killed run leaves them unread, and `stranded()` restarts it from the webhook or the inbox poll (for 30 min, then it waits for a person). There is an 8 s quiet wait before replying. Retries only happen on network, rate-limit or 5xx errors, within a 200 s budget. After a final failure the customer gets a holding message and the chat escalates. "Sent" is committed before the BMS status update. Read receipt plus "typing…" is shown while the agents work. WhatsApp delivery failures escalate.
+- A bare "ok" / "thanks" / 👍 after our reply gets no reply and no AI call, unless our last message asked a question.
+- After 24 h: a "Send follow-up" button sends the approved template named in `WHATSAPP_FOLLOWUP_TEMPLATE`.
+- `quote_change` revises the customer's open BMS project in place (same WA-n refs), not a new lead. It falls back to a new quote if the old one was accepted or lost, or if an item was dropped.
+- The eval's address/time-frame checks now guard every live reply.
+- Frame rates come from `pricing.FRAME_QUOTE_RATES` only.
+- The day's estimated AI cost and "% handled by agent" are shown on the stats bar.
+**Why:** The audit found escalations disappeared: the next customer message overwrote the handoff status, and the agent talked over reps. It also found messages could be silently dropped by a killed run or a stranded burst, there was no way to reach a customer after 24 h, every "ok" cost an Opus run, and a quote change made duplicate leads.
+**What was rejected:** Pausing the agent on every handoff (conflicts with Evans's stress-test ask that the agent keep answering). Auto-resuming paused chats on a timer (the rep decides; the Needs-you count keeps them visible). Switching triage and wording to Sonnet by default: model downgrades are Evans's call, so `AGENT_MODEL_FAST` exists but defaults to Opus until the eval is re-run. Moving photos to Supabase Storage (no Storage key is configured yet). Voice-note transcription (needs a new speech-to-text provider; Evans to choose). Logins (explicitly out of scope this round).
+
+## 2026-12-18 (later), Quote agent changes from the 10-customer stress test: a handoff no longer stops the agent; quotes are held only for a possibly missing item
+**What was decided:** After a stress test where 10 simulated, deliberately difficult Ghanaian customers talked to the real agent (Pidgin, Twi, voice notes, discounts, prompt injection, invoices, angry complaints), the rules changed as follows:
+- A reason for a person (discount, payment question, accepting a quote, Kumasi, invoice…) flags and escalates a rep, but the agent still prices and answers. Only payment proof, complaints, a voice note being answered, and curtain wall / large commercial jobs (new triage flag `technical_team`) get a holding reply only.
+- A low-confidence or checker-"incorrect" item is asked about (one question) instead of silently holding the whole quote.
+- A quote is held for a rep only when the checker says a catalogue item is missing (`payload["hold"]`). Side questions (currency, coverage, warranty) no longer block a price, and the "team is checking" line is never sent twice in a row.
+- An unchanged quote is answered as a reply, not re-sent.
+- The writer gets one rewrite when a guard trips (amount, address, duration, clock time like "by 5pm") before the fixed wording is used.
+- Fixed wording doesn't re-greet mid-conversation.
+- The money guard catches amounts, not the word "cedis".
+- Rep alerts after a send fire only when something is left to follow up (`payload["follow_up"]`).
+- The writer replies in the customer's language, never repeats lines or promises call times, and politely declines things Sofaamy doesn't make (listed in `business_profile.md`).
+- Fixed a crash that predates this work: fallback quote templates went through `str.format`, which destroyed the `{{QUOTE_LINK}}` placeholder, so the auto-send raised 400 and the customer got nothing.
+**Why:** First stress run averaged 5.2/10 with 2/10 conversations demo-safe. Item and size accuracy were perfect throughout; the failures were all conversation flow. One handoff made every later turn "team will get back to you". A side question held correct quotes. The same holding line was sent 4×. Double replies re-sent quotes. The agent falsely claimed "the team checks every message". It promised call times. The harness lives outside the repo (session scratchpad), so results are recorded in the status report, not in docs.
+**What was rejected:** Holding quotes for any flag (left customers with no price). Pure handoff on any `needs_human` (sticky across turns). A second debounce (the takeover session's 8 s quiet wait covers double-texting). Escalating after every flagged send (alert fatigue for reps on simple size questions).

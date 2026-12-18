@@ -6,6 +6,9 @@ Environment:
   WHATSAPP_APP_SECRET       app secret, to verify X-Hub-Signature-256
   WHATSAPP_VERIFY_TOKEN     any string; must match the one set in Meta's webhook config
   WHATSAPP_GRAPH_VERSION    default v23.0
+  WHATSAPP_FOLLOWUP_TEMPLATE  name of an approved template (no variables) used
+                            to reach a customer after the 24-hour window
+  WHATSAPP_TEMPLATE_LANG    its language code, default en
 Without WHATSAPP_TOKEN the agent runs in simulation mode: approved replies
 are recorded in the BMS but not sent.
 """
@@ -75,6 +78,18 @@ def parse_webhook(payload: dict) -> list[dict]:
     return out
 
 
+def parse_failures(payload: dict) -> list[tuple[str, str]]:
+    """(our message id, reason) for each sent message WhatsApp could not deliver."""
+    out = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            for st in (change.get("value") or {}).get("statuses", []):
+                if st.get("status") == "failed":
+                    err = (st.get("errors") or [{}])[0]
+                    out.append((st.get("id", ""), err.get("title") or err.get("message") or "delivery failed"))
+    return out
+
+
 def download_media(media_id: str) -> tuple[bytes, str]:
     with httpx.Client(timeout=30) as http:
         meta = http.get(f"{GRAPH}/{_version()}/{media_id}", headers=_headers())
@@ -91,14 +106,43 @@ class SendError(RuntimeError):
     pass
 
 
+def _messages_url() -> str:
+    return f"{GRAPH}/{_version()}/{os.environ['WHATSAPP_PHONE_NUMBER_ID']}/messages"
+
+
+def mark_read(message_id: str):
+    """Blue ticks plus "typing…" while the agents work (best effort)."""
+    try:
+        with httpx.Client(timeout=10) as http:
+            http.post(_messages_url(), headers=_headers(), json={
+                "messaging_product": "whatsapp", "status": "read", "message_id": message_id,
+                "typing_indicator": {"type": "text"}})
+    except httpx.HTTPError:
+        pass
+
+
+def followup_template() -> str:
+    return os.environ.get("WHATSAPP_FOLLOWUP_TEMPLATE", "")
+
+
+def send_template(to: str, name: str) -> str:
+    """Send an approved template: the only kind of message WhatsApp allows
+    after the 24-hour window. Returns Meta's message id."""
+    return _post({"messaging_product": "whatsapp", "to": to, "type": "template",
+                  "template": {"name": name, "language": {
+                      "code": os.environ.get("WHATSAPP_TEMPLATE_LANG", "en")}}})
+
+
 def send_text(to: str, body: str) -> str:
     """Send a free-form text (only allowed inside the 24-hour customer
     service window). Returns Meta's message id."""
-    url = f"{GRAPH}/{_version()}/{os.environ['WHATSAPP_PHONE_NUMBER_ID']}/messages"
+    return _post({"messaging_product": "whatsapp", "recipient_type": "individual",
+                  "to": to, "type": "text", "text": {"preview_url": True, "body": body}})
+
+
+def _post(body: dict) -> str:
     with httpx.Client(timeout=30) as http:
-        r = http.post(url, headers=_headers(), json={
-            "messaging_product": "whatsapp", "recipient_type": "individual",
-            "to": to, "type": "text", "text": {"preview_url": True, "body": body}})
+        r = http.post(_messages_url(), headers=_headers(), json=body)
     if r.status_code >= 400:
         try:
             detail = r.json().get("error", {}).get("message", r.text)

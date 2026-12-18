@@ -5,6 +5,7 @@ import { IconWhatsApp, IconPlus } from '../components/icons.jsx'
 import {
   getAgentStatus, getAgentStats, listAgentInbox, getAgentConversation, agentMediaUrl, runAgent,
   approveAgentDraft, rejectAgentDraft, sendAgentReply, simulateAgentMessage,
+  takeOverConversation, handBackConversation, blockConversation, sendAgentFollowup,
 } from '../lib/api.js'
 import { useLiveRefresh } from '../lib/live.js'
 import { timeAgo } from '../lib/whatsapp.js'
@@ -19,8 +20,10 @@ const KIND = {
 const CONV = {
   open: ['gray', 'New'], awaiting_rep: ['gold', 'To review'], awaiting_customer: ['blue', 'Waiting'],
   quoted: ['green', 'Quoted'], handoff: ['orange', 'Handoff'], closed: ['gray', 'Closed'],
+  blocked: ['gray', 'Blocked'],
 }
 const FILTERS = [
+  ['needs', 'Needs you', r => !!r.needs_you],
   ['all', 'All', () => true],
   ['review', 'To review', r => !!r.pending_kind],
   ['check', 'Check', r => r.needs_attention],
@@ -62,6 +65,9 @@ function Stats({ stats }) {
     ['To review', stats.to_review],
     ['Open handoffs', stats.handoffs_open],
     ['Median review', stats.median_review_minutes == null ? '—' : `${stats.median_review_minutes} min`],
+    ['Needs you', stats.needs_you],
+    ['Handled by agent', stats.handled_by_agent_pct == null ? '—' : `${stats.handled_by_agent_pct}%`],
+    ['AI cost today', `$${Number(stats.ai_cost_usd || 0).toFixed(2)}`],
   ]
   return <div className="ai-stats">
     {tiles.map(([label, value]) => <div key={label} className="card ai-stat"><b>{value}</b><small>{label}</small></div>)}
@@ -206,7 +212,8 @@ export default function AgentInbox() {
   const [error, setError] = useState('')
   const [testing, setTesting] = useState(false)
   const [stats, setStats] = useState(null)
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState('needs')
+  const [alerts, setAlerts] = useState(() => 'Notification' in window ? Notification.permission : 'denied')
   const [view, setView] = useState('chat')
   const [params] = useSearchParams()
   useEffect(() => { const c = Number(params.get('c')); if (c) setSelected(c) }, [params])
@@ -232,6 +239,8 @@ export default function AgentInbox() {
     <PageHead title="WhatsApp Quotes">
       {status && <Badge tone={status.whatsapp_live ? 'green' : 'gray'}>{status.whatsapp_live ? 'Live' : 'Simulation'}</Badge>}
       <input className="ai-reviewer" placeholder="Your name" value={reviewer} onChange={e => setReviewer(e.target.value)} />
+      {alerts === 'default' && <button className="btn btn-ghost"
+        onClick={() => Notification.requestPermission().then(setAlerts)}>Enable alerts</button>}
       <button className="btn btn-ghost" onClick={() => setTesting(true)}><IconPlus style={{ width: 14, height: 14 }} /> Test message</button>
     </PageHead>
 
@@ -243,7 +252,8 @@ export default function AgentInbox() {
           {FILTERS.map(([key, label, test]) => <button key={key} className={`ai-filter ${filter === key ? 'on' : ''}`}
             onClick={() => setFilter(key)}>{label} <b>{rows.filter(test).length}</b></button>)}
         </div>
-        {rows.filter(FILTERS.find(f => f[0] === filter)[2]).map(r => {
+        {rows.filter(FILTERS.find(f => f[0] === filter)[2])
+          .sort((a, b) => !!b.needs_you - !!a.needs_you).map(r => {
           const [tone, label] = CONV[r.status] || CONV.open
           return <button key={r.id} className={`ai-row ${selected === r.id ? 'on' : ''}`} onClick={() => setSelected(r.id)}>
             <div className="ai-row-top">
@@ -251,10 +261,12 @@ export default function AgentInbox() {
               <span className="t-muted">{timeAgo(r.updated_at)}</span>
             </div>
             <div className="ai-row-text">{r.last_text}</div>
+            {r.needs_you && <div className="ai-row-reason">{r.needs_you}</div>}
             <div className="ai-row-badges">
               {r.processing ? <Badge tone="purple">Working</Badge> : <Badge tone={tone}>{label}</Badge>}
               {r.pending_kind && !(r.pending_kind === 'handoff' && r.status === 'handoff') && <Badge tone={KIND[r.pending_kind]?.[0]}>{KIND[r.pending_kind]?.[1]}</Badge>}
-              {r.needs_attention && <Badge tone="red">Check</Badge>}
+              {r.needs_you ? <Badge tone="red">Needs you</Badge> : r.needs_attention && <Badge tone="red">Check</Badge>}
+              {r.paused && <Badge tone="purple">{r.paused_by || 'Team'}</Badge>}
             </div>
           </button>
         })}
@@ -274,15 +286,30 @@ export default function AgentInbox() {
             {conv.project_id && <Link className="btn btn-ghost btn-sm" to={`/projects/${conv.project_id}`}>{conv.project_number || 'Project'}</Link>}
             <button className="btn btn-ghost btn-sm" disabled={busy || conv.processing}
               onClick={() => doAct(() => runAgent(conv.id))}>{conv.processing ? 'Working…' : 'Run agent'}</button>
+            {!conv.paused && <button className="btn btn-ghost btn-sm" disabled={busy}
+              onClick={() => doAct(() => takeOverConversation(conv.id, reviewer))}>Take over</button>}
+            {(conv.paused || conv.needs_you) && conv.status !== 'blocked' && <button className="btn btn-primary btn-sm" disabled={busy}
+              onClick={() => doAct(() => handBackConversation(conv.id))}>Hand back to agent</button>}
+            <button className="btn btn-ghost btn-sm" disabled={busy}
+              onClick={() => doAct(() => blockConversation(conv.id, conv.status !== 'blocked'))}>{conv.status === 'blocked' ? 'Unblock' : 'Block'}</button>
           </div>
+          {(conv.needs_you || conv.paused) && <div className="card ai-escalation">
+            {conv.needs_you && <><Badge tone="red">Needs you</Badge><span>{conv.needs_you}</span>
+              {conv.escalated_at && <span className="t-muted">{timeAgo(conv.escalated_at)}</span>}</>}
+            {conv.paused && <Badge tone="purple">Agent paused · {conv.paused_by || 'Team'}</Badge>}
+          </div>}
           {conv.error && <div className="ai-error">{conv.error}</div>}
           {view === 'chat' ? <Thread conv={conv} /> : <Activity conv={conv} />}
           {pending && <DraftCard draft={pending} reviewer={reviewer} onDone={refresh} busy={busy} setBusy={setBusy} />}
-          <div className="card ai-reply">
+          {conv.window_open ? <div className="card ai-reply">
             <textarea rows={2} placeholder="Reply yourself" value={reply} onChange={e => setReply(e.target.value)} disabled={busy} />
             <button className="btn btn-ghost" disabled={busy || !reply.trim()}
               onClick={() => doAct(async () => { await sendAgentReply(conv.id, reviewer, reply); setReply('') })}>Send</button>
-          </div>
+          </div> : <div className="card ai-reply">
+            <Badge tone="gray">24-hour window closed</Badge>
+            <button className="btn btn-primary" disabled={busy}
+              onClick={() => doAct(() => sendAgentFollowup(conv.id, reviewer))}>Send follow-up</button>
+          </div>}
           {error && <div className="ai-error">{error}</div>}
         </>}
       </div>

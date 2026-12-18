@@ -411,6 +411,12 @@ class WaConversation(Base):
     processing_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
     last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # a rep is handling this chat: the agent stays quiet until handed back
+    agent_paused: Mapped[int] = mapped_column(Integer, default=0)
+    paused_by: Mapped[str] = mapped_column(String(80), default="")
+    # why a person is needed now; empty when nobody needs to act
+    escalation: Mapped[str] = mapped_column(Text, default="")
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     messages = relationship("WaMessage", back_populates="conversation",
