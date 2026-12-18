@@ -2,7 +2,8 @@
 next, applies the business rules, and turns an approved draft into real BMS
 records (lead → quote workspace → items → Sent) plus a WhatsApp message.
 
-Nothing reaches a customer without a rep approving a draft.
+Replies to inbound WhatsApp messages are sent by the agent itself. A quote
+the checks flag waits for a rep; the customer is told it is being checked.
 """
 import json
 import re
@@ -24,6 +25,9 @@ HISTORY = 30
 HANDOFF_INTENTS = ("payment_proof", "complaint", "accept_quote")
 QUOTE_INTENTS = ("quote_request", "more_details", "quote_change")
 MONEY = re.compile(r"(GH₵|GHS|₵|cedi)", re.I)
+AGENT = "Sofaamy Assistant"
+CHECKING = ("Thank you{name}. Our team is checking the details of your quotation "
+            "and will send it to you shortly. 🙏")
 
 
 def _now():
@@ -89,9 +93,11 @@ def _release(db, conv_id: int):
     db.commit()
 
 
-def process_conversation(conv_id: int, rep_guidance: str = "", force: bool = False) -> int | None:
+def process_conversation(conv_id: int, rep_guidance: str = "", force: bool = False,
+                         auto_send_url: str | None = None) -> int | None:
     """Run the agents on new messages. Safe to call concurrently: one runner
     per conversation, and it keeps going while new messages keep arriving.
+    With auto_send_url (the app's public address) each reply is sent at once.
     Returns the id of the last draft created (or None)."""
     db = SessionLocal()
     draft_id = None
@@ -108,7 +114,10 @@ def process_conversation(conv_id: int, rep_guidance: str = "", force: bool = Fal
                 for m in fresh:
                     m.processed = 1
                 db.commit()
-                draft_id = run_pipeline(db, conv, rep_guidance).id
+                draft = run_pipeline(db, conv, rep_guidance)
+                draft_id = draft.id
+                if auto_send_url:
+                    _auto_send(db, draft, auto_send_url)
                 force, rep_guidance = False, ""
             conv = db.get(models.WaConversation, conv_id)
             conv.last_error = ""
@@ -401,6 +410,19 @@ def approve(db, draft_id: int, reviewer: str, message: str | None, public_url: s
     db.commit()
     return {"sent": True, "simulated": wa_id is None,
             "project_id": project.id if project else None}
+
+
+def _auto_send(db, draft, public_url: str):
+    """Send the agent's reply itself. A flagged quote is held for a rep and
+    the customer gets a short holding message, so no wrong price goes out."""
+    if draft.kind == "quote" and draft.needs_attention:
+        conv = draft.conversation
+        name = (json.loads(draft.payload_json or "{}").get("triage") or {}).get("customer_name") or ""
+        _send(db, conv, CHECKING.format(name=f", {name.split(' ')[0]}" if name else ""), AGENT)
+        conv.status = "awaiting_rep"
+        db.commit()
+        return
+    approve(db, draft.id, AGENT, None, public_url)
 
 
 def reject(db, draft_id: int, reviewer: str, note: str):

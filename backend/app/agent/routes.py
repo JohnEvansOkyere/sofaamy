@@ -50,7 +50,8 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
             conv_ids.add(conv.id)
     # Meta wants a fast 200; the agents run after the response is sent.
     for conv_id in conv_ids:
-        background.add_task(coordinator.process_conversation, conv_id)
+        background.add_task(coordinator.process_conversation, conv_id,
+                            auto_send_url=_public_url(request))
     return {"ok": True}
 
 

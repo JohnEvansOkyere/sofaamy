@@ -167,6 +167,34 @@ class QuoteAgentTest(unittest.TestCase):
         with self.assertRaises(HTTPException):  # no double send
             coordinator.approve(self.db, draft.id, "Kofi Rep", None, "https://bms.example")
 
+    def test_agent_sends_a_clean_quote_itself(self):
+        conv = self.inbound("2 sliding windows 1500 by 1250 please")
+        with Fakes(triage(), [spec([item()])], [passed(1)]):
+            draft_id = coordinator.process_conversation(conv.id, auto_send_url="https://bms.example")
+        self.db.expire_all()
+        draft = self.db.get(models.AgentDraft, draft_id)
+        self.assertEqual((draft.status, draft.reviewed_by), ("sent", coordinator.AGENT))
+        conv = self.db.get(models.WaConversation, conv.id)
+        self.assertEqual(conv.status, "quoted")
+        sent = [m for m in conv.messages if m.direction == "out"]
+        self.assertEqual(len(sent), 1)
+        self.assertIn(f"https://bms.example/share/quote/{main.project_share_token(draft.project_id)}", sent[0].text)
+
+    def test_flagged_quote_is_held_and_customer_told_it_is_being_checked(self):
+        conv = self.inbound("sliding window 1500x1250")
+        with Fakes(triage(), [spec([item(qty=1, confidence=0.5)])], [passed(1)]):
+            draft_id = coordinator.process_conversation(conv.id, auto_send_url="https://bms.example")
+        self.db.expire_all()
+        draft = self.db.get(models.AgentDraft, draft_id)
+        self.assertEqual(draft.status, "pending")
+        self.assertIsNone(draft.project_id)
+        conv = self.db.get(models.WaConversation, conv.id)
+        self.assertEqual(conv.status, "awaiting_rep")
+        sent = [m for m in conv.messages if m.direction == "out"]
+        self.assertEqual(len(sent), 1)
+        self.assertIn("checking the details", sent[0].text)
+        self.assertNotIn("GHS", sent[0].text)
+
     def test_activity_timeline_stats_and_project_link(self):
         from app.agent import routes
         before = routes.stats(self.db)
