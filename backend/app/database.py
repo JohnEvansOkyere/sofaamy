@@ -23,7 +23,11 @@ if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
 _is_sqlite = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False} if _is_sqlite else {},  # needed for SQLite + FastAPI
+    # SQLite + FastAPI needs check_same_thread; on Postgres, disable psycopg's
+    # server-side prepared statements — Supabase's pooler can route each
+    # transaction to a different backend, so "_pg3_N" statements go missing.
+    connect_args=({"check_same_thread": False} if _is_sqlite
+                  else {"prepare_threshold": None}),
     pool_pre_ping=not _is_sqlite,  # drop stale cloud connections
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
